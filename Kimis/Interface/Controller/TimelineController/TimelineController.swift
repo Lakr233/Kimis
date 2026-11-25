@@ -32,7 +32,9 @@ class TimelineController: ViewController {
         view.addSubview(tableView)
         view.clipsToBounds = false
         tableView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
+            make.top.bottom.equalToSuperview()
+            // respect the horizontal safe area (status bar column and vertical bars on iPhone Duo)
+            make.left.right.equalTo(view.safeAreaLayoutGuide)
         }
 
         view.addSubview(guider)

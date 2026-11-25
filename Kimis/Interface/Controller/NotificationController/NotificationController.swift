@@ -30,7 +30,9 @@ class NotificationController: ViewController {
         view.addSubview(tableView)
         view.clipsToBounds = false
         tableView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
+            make.top.bottom.equalToSuperview()
+            // respect the horizontal safe area (status bar column and vertical bars on iPhone Duo)
+            make.left.right.equalTo(view.safeAreaLayoutGuide)
         }
         tableView.refreshControl = refreshControl
         refreshControl.addTarget(self, action: #selector(refreshControlValueChanged), for: .valueChanged)

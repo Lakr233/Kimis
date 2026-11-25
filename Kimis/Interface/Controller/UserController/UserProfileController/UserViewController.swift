@@ -131,7 +131,9 @@ class UserViewController: ViewController, RouterDatable {
         tableView.clipsToBounds = false
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
+            make.top.bottom.equalToSuperview()
+            // respect the horizontal safe area (status bar column and vertical bars on iPhone Duo)
+            make.left.right.equalTo(view.safeAreaLayoutGuide)
         }
 
         tableView.tableHeaderView = userView
