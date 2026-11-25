@@ -13,7 +13,7 @@ public extension NMPost.Poll {
     static func converting(_ poll: Post.Poll) -> NMPost.Poll {
         var expire: Int?
         if let exp = poll.expiresAt?.timeIntervalSince1970 {
-            expire = Int(exp) * 1000
+            expire = Int(exp * 1000)
         }
         return .init(expiresAt: expire, choices: poll.choices, multiple: poll.multiple)
     }
@@ -36,7 +36,7 @@ public extension NMPost {
             users = post.visibleUserIds
         }
         return .init(
-            text: post.text,
+            text: post.text.isEmpty ? nil : post.text,
             fileIds: fileIds,
             poll: poll,
             cw: cw,

@@ -267,19 +267,29 @@ public extension Network {
         }
 
         let sem = DispatchSemaphore(value: 0)
-        let task = session.dataTask(with: request) { data, _, error in
+        let task = session.dataTask(with: request) { data, response, error in
             defer { sem.signal() }
 
+            if let error {
+                if let error = error as? URLError, Self.mutedErrorCodes.contains(error.code) { return }
+                self.errorMessage.send(error.localizedDescription)
+                return
+            }
+
+            let statusCode = (response as? HTTPURLResponse)?.statusCode
+            if statusCode == 204 {
+                completion(Data())
+                return
+            }
+
+            // Keep recognizing Misskey envelopes, even if a server sends one with a 2xx status.
             if let misskeyError: NMError = self.decodeRequest(with: data) {
                 self.errorMessage.send(misskeyError.errorMessage)
-            } else if let error {
-                if let error = error as? URLError {
-                    if !Self.mutedErrorCodes.contains(error.code) {
-                        self.errorMessage.send(error.localizedDescription)
-                    }
-                } else {
-                    self.errorMessage.send(error.localizedDescription)
-                }
+                return
+            }
+            if let statusCode, !(200 ..< 300).contains(statusCode) {
+                self.errorMessage.send("HTTP \(statusCode): \(HTTPURLResponse.localizedString(forStatusCode: statusCode))")
+                return
             }
 
             if let data { completion(data) }

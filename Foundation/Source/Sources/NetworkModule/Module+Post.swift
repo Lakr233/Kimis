@@ -5,20 +5,20 @@
 //  Created by Lakr Aream on 2023/1/2.
 //
 
-import BetterCodable
 import Foundation
 
 public struct NMPost: Codable {
-    @LossyOptional public var text: String?
-    @LossyOptional public var fileIds: [String]?
-    @LossyOptional public var poll: Poll?
-    @LossyOptional public var cw: String?
+    // notes/create allows omitted fields, but rejects JSON null for its ID arrays.
+    public var text: String?
+    public var fileIds: [String]?
+    public var poll: Poll?
+    public var cw: String?
     public var localOnly: Bool = false
     public var visibility: String = "public"
-    @LossyOptional public var visibleUserIds: [String]?
+    public var visibleUserIds: [String]?
 
     public struct Poll: Codable {
-        @LossyOptional public var expiresAt: Int? // in ms, Date().timeIntervalSince1970 * 1000
+        public var expiresAt: Int? // Unix timestamp in milliseconds
         public var choices: [String]
         public var multiple: Bool
 

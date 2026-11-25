@@ -62,25 +62,25 @@ public extension Network {
         case attachments
     }
 
-    func requestForUserNotes(userId: String, type: UserNoteFetchType, sinceId: String? = nil, untilId: String? = nil, sinceDate: Date? = nil, untilDate: Date? = nil) -> NoteFetchResult<[NMNote]> {
+    internal func prepareUserNotesRequest(userId: String, type: UserNoteFetchType, sinceId: String? = nil, untilId: String? = nil, sinceDate: Date? = nil, untilDate: Date? = nil) -> URLRequest {
         var request = prepareRequest(for: .user_notes)
         injectBodyForPost(for: &request, with: ["userId": userId])
         switch type {
         case .notes:
-            injectBodyForPost(for: &request, with: ["includeReplies": false])
+            injectBodyForPost(for: &request, with: ["withReplies": false])
         case .replies:
-            injectBodyForPost(for: &request, with: ["includeReplies": true])
+            injectBodyForPost(for: &request, with: ["withReplies": true])
         case .attachments:
             injectBodyForPost(for: &request, with: ["withFiles": true])
         }
         if let sinceDate {
             injectBodyForPost(for: &request, with: [
-                "sinceDate": String(Int(sinceDate.timeIntervalSince1970)),
+                "sinceDate": Int(sinceDate.timeIntervalSince1970 * 1000),
             ])
         }
         if let untilDate {
             injectBodyForPost(for: &request, with: [
-                "untilDate": String(Int(untilDate.timeIntervalSince1970)),
+                "untilDate": Int(untilDate.timeIntervalSince1970 * 1000),
             ])
         }
         if let sinceId {
@@ -89,6 +89,11 @@ public extension Network {
         if let untilId {
             injectBodyForPost(for: &request, with: ["untilId": untilId])
         }
+        return request
+    }
+
+    func requestForUserNotes(userId: String, type: UserNoteFetchType, sinceId: String? = nil, untilId: String? = nil, sinceDate: Date? = nil, untilDate: Date? = nil) -> NoteFetchResult<[NMNote]> {
+        let request = prepareUserNotesRequest(userId: userId, type: type, sinceId: sinceId, untilId: untilId, sinceDate: sinceDate, untilDate: untilDate)
         var responseData: Data?
         makeRequest(with: request) { data in
             responseData = data
@@ -164,15 +169,12 @@ public extension Network {
         case updatedAtDescending = "-updatedAt"
     }
 
-    enum UsersStateType: String {
+    enum UsersStateType: String, CaseIterable {
         case all
-        case admin
-        case moderator
-        case adminOrModerator
         case alive
     }
 
-    func requestForUsers(limit: Int = 20, offset: Int? = nil, origin: UsersOriginType = .combined, sort: UsersSortType = .createdAtDescending, state: UsersStateType? = nil, hostname: String? = nil) -> NoteFetchResult<[NMUserDetails]> {
+    internal func prepareUsersRequest(limit: Int, offset: Int?, origin: UsersOriginType, sort: UsersSortType, state: UsersStateType?, hostname: String?) -> URLRequest {
         var request = prepareRequest(for: .users)
         injectBodyForPost(for: &request, with: [
             "limit": limit,
@@ -182,6 +184,11 @@ public extension Network {
         if let offset { injectBodyForPost(for: &request, with: ["offset": offset]) }
         if let state { injectBodyForPost(for: &request, with: ["state": state.rawValue]) }
         if let hostname { injectBodyForPost(for: &request, with: ["hostname": hostname]) }
+        return request
+    }
+
+    func requestForUsers(limit: Int = 20, offset: Int? = nil, origin: UsersOriginType = .combined, sort: UsersSortType = .createdAtDescending, state: UsersStateType? = nil, hostname: String? = nil) -> NoteFetchResult<[NMUserDetails]> {
+        let request = prepareUsersRequest(limit: limit, offset: offset, origin: origin, sort: sort, state: state, hostname: hostname)
         var responseData: Data?
         makeRequest(with: request) { data in
             responseData = data

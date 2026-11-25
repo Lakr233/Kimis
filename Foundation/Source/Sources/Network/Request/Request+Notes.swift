@@ -194,21 +194,22 @@ public extension Network {
         return requestForNote(with: noteId)
     }
 
-    func requestForNoteCreate(with post: NMPost, renoteId: String?, replyId: String?) -> NoteFetchResult<NMNote?>? {
+    internal func prepareNoteCreateRequest(with post: NMPost, renoteId: String?, replyId: String?) -> URLRequest? {
         var request = prepareRequest(for: .notes_create)
         guard let postData = try? encoder.encode(post),
-              let postObject = try? JSONSerialization.jsonObject(with: postData) as? [String: Any]
+              var postObject = try? JSONSerialization.jsonObject(with: postData) as? [String: Any]
         else {
             assertionFailure()
             return nil
         }
+        if let renoteId { postObject["renoteId"] = renoteId }
+        if let replyId { postObject["replyId"] = replyId }
         injectBodyForPost(for: &request, with: postObject)
-        if let renoteId {
-            injectBodyForPost(for: &request, with: ["renoteId": renoteId])
-        }
-        if let replyId {
-            injectBodyForPost(for: &request, with: ["replyId": replyId])
-        }
+        return request
+    }
+
+    func requestForNoteCreate(with post: NMPost, renoteId: String?, replyId: String?) -> NoteFetchResult<NMNote?>? {
+        guard let request = prepareNoteCreateRequest(with: post, renoteId: renoteId, replyId: replyId) else { return nil }
         var responseData: Data?
         makeRequest(with: request) { data in
             responseData = data
