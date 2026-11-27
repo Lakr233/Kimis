@@ -14,6 +14,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     private typealias Endpoint = TimelineSource.Endpoint
 
     private let tabHeader = TimelineHeader()
+    private let tabSafeAreaBackground = UIView()
     private let tabStrip = TimelineTabStrip()
     private let pager = TimelinePager()
     private let emptyLabel = UILabel()
@@ -69,6 +70,18 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         }
         tabStrip.snp.makeConstraints { make in make.edges.equalToSuperview() }
         tabStrip.onSelect = { [weak self] endpoint in self?.select(endpoint, animated: true) }
+
+        if extendsFeedToTopEdge {
+            // Continue the visible tab chrome above the safe-area-pinned controls without intercepting touches.
+            tabSafeAreaBackground.backgroundColor = tabStrip.backgroundColor
+            tabSafeAreaBackground.isUserInteractionEnabled = false
+            view.insertSubview(tabSafeAreaBackground, belowSubview: tabHeader)
+            tabSafeAreaBackground.snp.makeConstraints { make in
+                make.top.equalTo(pager.snp.top)
+                make.leading.trailing.equalTo(tabHeader)
+                make.bottom.equalTo(tabHeader.snp.top)
+            }
+        }
 
         pager.delegate = self
         if let backGesture = navigationController?.interactivePopGestureRecognizer {
@@ -314,6 +327,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         let transform = CGAffineTransform(translationX: 0, y: -headerOffset)
         if tabStrip.transform != transform { tabStrip.transform = transform }
         let hidden = tabHeader.bounds.height > 0 && headerOffset >= tabHeader.bounds.height
+        if tabSafeAreaBackground.isHidden != hidden { tabSafeAreaBackground.isHidden = hidden }
         if tabHeader.accessibilityElementsHidden != hidden { tabHeader.accessibilityElementsHidden = hidden }
         if tabHeader.isUserInteractionEnabled == hidden { tabHeader.isUserInteractionEnabled = !hidden }
     }
