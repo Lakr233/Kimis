@@ -35,7 +35,7 @@ extension PostEditorToolbarView {
                 controller.delegate = self
                 anchor.parentViewController?.present(controller, animated: true)
             }),
-        ], toolIcon: { _ in
+        ], accessibilityLabel: L10n.text("Add Photo"), toolIcon: { _ in
             UIImage.fluent(.camera_add_filled)
         }, toolEnabled: {
             $0.attachments.count <= 32

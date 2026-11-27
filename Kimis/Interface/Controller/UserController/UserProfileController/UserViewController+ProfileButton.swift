@@ -218,7 +218,7 @@ extension UserViewController.ProfileView.ProfileButton {
         }
     }
 
-    class ActionButtonForMore: ActionButton, UIContextMenuInteractionDelegate {
+    class ActionButtonForMore: ActionButton {
         struct UserMenuAction {
             let title: (_ source: Source, _ profile: UserProfile) -> (String)
             let image: String
@@ -389,55 +389,32 @@ extension UserViewController.ProfileView.ProfileButton {
             ],
         ]
 
-        let previewAnchor = UIView()
-
         init(source: Source, profile: UserProfile) {
             let desc = ButtonDescriber(title: "...") { _, _, _, _ in } qualification: { _, _ in true }
             super.init(describingAction: desc, source: source, profile: profile)
-            button.addTarget(self, action: #selector(moreButtonTapped), for: .touchUpInside)
-            let interaction = UIContextMenuInteraction(delegate: self)
-            button.addInteraction(interaction)
-            addSubview(previewAnchor)
-            bringSubviewToFront(button)
+            button.removeTarget(self, action: #selector(tapped), for: .touchUpInside)
+            button.accessibilityLabel = L10n.text("More")
+            button.showsMenuAsPrimaryAction = true
+            button.menu = makeMenu(source: source, profile: profile)
         }
 
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            previewAnchor.frame = bounds
-        }
-
-        @objc func moreButtonTapped() {
-            puddingAnimate()
-            button.presentMenu()
-        }
-
-        func contextMenuInteraction(_: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration _: UIContextMenuConfiguration) -> UITargetedPreview? {
-            let parameters = UIPreviewParameters()
-            parameters.backgroundColor = .platformBackground
-            parameters.visiblePath = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 0, height: 0), cornerRadius: 0)
-            let preview = UITargetedPreview(view: previewAnchor, parameters: parameters)
-            return preview
-        }
-
-        func contextMenuInteraction(_: UIContextMenuInteraction, configurationForMenuAtLocation _: CGPoint) -> UIContextMenuConfiguration? {
-            guard let source, let profile else { return nil }
-            return .init(identifier: nil, previewProvider: nil) { _ in
-                UIMenu(children: Self.menu.compactMap { menuSection in
-                    let actions = menuSection
-                        .filter { $0.qualification(source, profile) }
-                        .map { desc in
-                            UIAction(
-                                title: desc.title(source, profile),
-                                image: UIImage(systemName: desc.image),
-                                attributes: desc.attributes,
-                            ) { _ in
-                                desc.action(source, profile, self)
-                            }
+        private func makeMenu(source: Source, profile: UserProfile) -> UIMenu {
+            UIMenu(children: Self.menu.compactMap { menuSection in
+                let actions = menuSection
+                    .filter { $0.qualification(source, profile) }
+                    .map { desc in
+                        UIAction(
+                            title: desc.title(source, profile),
+                            image: UIImage(systemName: desc.image),
+                            attributes: desc.attributes,
+                        ) { [weak self] _ in
+                            guard let self, let source = self.source, let profile = self.profile else { return }
+                            desc.action(source, profile, self)
                         }
-                    guard !actions.isEmpty else { return nil }
-                    return UIMenu(options: .displayInline, children: actions)
-                })
-            }
+                    }
+                guard !actions.isEmpty else { return nil }
+                return UIMenu(options: .displayInline, children: actions)
+            })
         }
     }
 }

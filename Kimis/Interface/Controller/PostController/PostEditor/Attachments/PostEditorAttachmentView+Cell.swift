@@ -10,7 +10,7 @@ import Source
 import UIKit
 
 extension PostEditorAttachmentView {
-    class AttachmentCell: UICollectionViewCell, UIContextMenuInteractionDelegate {
+    class AttachmentCell: UICollectionViewCell {
         static let cellId = "AttachmentCell"
 
         weak var source: Source? = Account.shared.source
@@ -37,10 +37,10 @@ extension PostEditorAttachmentView {
             preview.previewOption.disableVideoPreview = true
             preview.isUserInteractionEnabled = false
 
-            let interaction = UIContextMenuInteraction(delegate: self)
-            button.addInteraction(interaction)
+            button.accessibilityLabel = L10n.text("Attachment")
+            button.showsMenuAsPrimaryAction = true
+            button.isEnabled = false
             contentView.addSubview(button)
-            button.addTarget(self, action: #selector(buttonTapped), for: .touchUpInside)
 
             button.addSubview(preview)
 
@@ -83,6 +83,8 @@ extension PostEditorAttachmentView {
             attachment = nil
             indexPath = nil
             representedPost = nil
+            button.menu = nil
+            button.isEnabled = false
             sensitiveBackground.isHidden = true
             sensitiveIcon.isHidden = true
         }
@@ -91,6 +93,8 @@ extension PostEditorAttachmentView {
             self.attachment = attachment
             self.indexPath = indexPath
             representedPost = post
+            button.menu = createMenu()
+            button.isEnabled = button.menu != nil
             if attachment.isSensitive {
                 sensitiveIcon.isHidden = false
                 sensitiveBackground.isHidden = false
@@ -100,26 +104,26 @@ extension PostEditorAttachmentView {
             }
         }
 
-        func createMenu() -> UIMenu? {
-            guard let indexPath, let post = representedPost else {
-                return nil
+        private func createMenu() -> UIMenu? {
+            guard let attachment, let indexPath, let post = representedPost else { return nil }
+            let attachmentID = attachment.attachId
+            let isSensitive = attachment.isSensitive
+            let sensitivityAction = UIAction(
+                title: isSensitive ? "Unmark Sensitive" : "Mark Sensitive",
+                image: UIImage(systemName: isSensitive ? "eye" : "eye.slash"),
+            ) { [weak self, weak post] _ in
+                guard let self, let post, representedPost === post, self.attachment?.attachId == attachmentID else { return }
+                updateAttachment(isSensitive: !isSensitive)
             }
-            var menus: [UIAction] = []
-            if attachment?.isSensitive ?? false {
-                menus.append(UIAction(title: "Unmark Sensitive", image: UIImage(systemName: "eye"), handler: { _ in
-                    self.updateAttachment(isSensitive: false)
-                }))
-            } else {
-                menus.append(UIAction(title: "Mark Sensitive", image: UIImage(systemName: "eye.slash"), handler: { _ in
-                    self.updateAttachment(isSensitive: true)
-                }))
-            }
-            menus.append(
-                UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive, handler: { _ in
+            let deleteAction = UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak post] _ in
+                guard let post else { return }
+                if post.attachments[safe: indexPath.row]?.attachId == attachmentID {
                     post.attachments.remove(at: indexPath.row)
-                }),
-            )
-            return UIMenu(children: menus)
+                } else if let index = post.attachments.firstIndex(where: { $0.attachId == attachmentID }) {
+                    post.attachments.remove(at: index)
+                }
+            }
+            return UIMenu(children: [sensitivityAction, deleteAction])
         }
 
         func updateAttachment(isSensitive: Bool) {
@@ -155,21 +159,6 @@ extension PostEditorAttachmentView {
             } actionProvider: { _ in
                 menu
             }
-        }
-
-        func contextMenuInteraction(_: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration _: UIContextMenuConfiguration) -> UITargetedPreview? {
-            let parameters = UIPreviewParameters()
-            parameters.backgroundColor = .platformBackground
-            let preview = UITargetedPreview(view: preview, parameters: parameters)
-            return preview
-        }
-
-        func contextMenuInteraction(_: UIContextMenuInteraction, configurationForMenuAtLocation _: CGPoint) -> UIContextMenuConfiguration? {
-            createContextMenuConfig()
-        }
-
-        @objc func buttonTapped() {
-            button.presentMenu()
         }
     }
 }

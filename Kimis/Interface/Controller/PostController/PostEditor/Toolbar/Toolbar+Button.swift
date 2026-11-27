@@ -36,11 +36,10 @@ extension PostEditorToolbarView {
         let toolIcon: (Post) -> (UIImage)
         let toolEnabled: (Post) -> (Bool)
 
-        let contextMenuPreviewRef = UIView()
-
         init(
             post: Post,
             toolMenu: [MenuItem?],
+            accessibilityLabel: String? = nil,
             toolIcon: @escaping (Post) -> (UIImage),
             toolEnabled: @escaping (Post) -> Bool,
         ) {
@@ -51,17 +50,22 @@ extension PostEditorToolbarView {
 
             super.init(frame: .zero)
 
-//          conflict with UIContextMenuInteraction
-//          isPointerInteractionEnabled = true
-
             imageView?.contentMode = .scaleAspectFit
-            addTarget(self, action: #selector(buttonTapped), for: .touchUpInside)
-
-            addSubview(contextMenuPreviewRef)
-            contextMenuPreviewRef.frame = CGRect(x: 0, y: 0, width: 0, height: 0)
-
-            let interaction = UIContextMenuInteraction(delegate: self)
-            addInteraction(interaction)
+            self.accessibilityLabel = accessibilityLabel ?? self.toolMenu.first.flatMap { $0.text.isEmpty ? nil : $0.text }
+            let menuItems = self.toolMenu.filter { !$0.text.isEmpty }
+            if !menuItems.isEmpty {
+                menu = UIMenu(children: menuItems.map { menuItem in
+                    UIAction(title: menuItem.text, image: menuItem.icon) { [weak self] _ in
+                        guard let self else { return }
+                        menuItem.action(post, self)
+                        isEnabled = self.toolEnabled(post)
+                    }
+                })
+            }
+            showsMenuAsPrimaryAction = menuItems.count > 1
+            if self.toolMenu.count == 1 {
+                addTarget(self, action: #selector(buttonTapped), for: .touchUpInside)
+            }
 
             updateAppearance()
         }
@@ -77,36 +81,9 @@ extension PostEditorToolbarView {
         }
 
         @objc func buttonTapped() {
-            if toolMenu.count == 0 { return }
+            guard let item = toolMenu.first else { return }
             HapticGenerator.make(.selectionChanged)
-            if toolMenu.count == 1 {
-                toolMenu[0].action(post, self)
-            } else {
-                presentMenu()
-            }
-        }
-
-        override func contextMenuInteraction(_: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration _: UIContextMenuConfiguration) -> UITargetedPreview? {
-            let parameters = UIPreviewParameters()
-            parameters.backgroundColor = .platformBackground
-            parameters.visiblePath = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 0, height: 0), cornerRadius: 0)
-            let preview = UITargetedPreview(view: contextMenuPreviewRef, parameters: parameters)
-            return preview
-        }
-
-        override func contextMenuInteraction(_: UIContextMenuInteraction, configurationForMenuAtLocation _: CGPoint) -> UIContextMenuConfiguration? {
-            let actions: [UIAction] = toolMenu.map { menuItem in
-                .init(title: menuItem.text, image: menuItem.icon) { [weak self] _ in
-                    guard let self else { return }
-                    menuItem.action(post, self)
-                    isEnabled = toolEnabled(post)
-                }
-            }
-            let menu = UIMenu(children: actions)
-            return UIContextMenuConfiguration(
-                identifier: nil,
-                previewProvider: nil,
-            ) { _ in menu }
+            item.action(post, self)
         }
     }
 }

@@ -63,9 +63,6 @@ class NoteOperationStrip: UIView {
     }
 
     let reactionIndicator = UIActivityIndicatorView()
-    let moreOptionIndicator = UIActivityIndicatorView()
-    let moreButtonMenuPresenter = UIButton() // invisible but will work
-    let moreButtonInteractionDelegate = MoreButtonInteractionDelegate()
 
     var associatedControllers: [UIViewController] = []
 
@@ -77,22 +74,16 @@ class NoteOperationStrip: UIView {
 
         super.init(frame: .zero)
 
-        addSubview(moreButtonMenuPresenter)
         addSubviews(buttons)
-
-        let moreButtonInteraction = UIContextMenuInteraction(delegate: moreButtonInteractionDelegate)
-        moreButtonMenuPresenter.addInteraction(moreButtonInteraction)
-
         addSubview(reactionIndicator)
-        addSubview(moreOptionIndicator)
 
         restoreDefaultAppearance()
+        configureMoreButton()
 
         replyButton.addTarget(self, action: #selector(replyButtonTapped), for: .touchUpInside)
         renoteButton.addTarget(self, action: #selector(renoteButtonTapped), for: .touchUpInside)
         reactButton.addTarget(self, action: #selector(reactButtonTapped), for: .touchUpInside)
         shareButton.addTarget(self, action: #selector(shareButtonTapped), for: .touchUpInside)
-        moreButton.addTarget(self, action: #selector(moreButtonTapped), for: .touchUpInside)
 
         source?.notesChange
             .filter { [weak self] value in
@@ -129,10 +120,6 @@ class NoteOperationStrip: UIView {
 
         reactionIndicator.size = reactionIndicator.intrinsicContentSize
         reactionIndicator.center = reactButton.center
-        moreOptionIndicator.size = moreOptionIndicator.intrinsicContentSize
-        moreOptionIndicator.center = moreButton.center
-
-        moreButtonMenuPresenter.frame = moreButton.frame
     }
 
     func restoreDefaultAppearance() {
@@ -143,8 +130,6 @@ class NoteOperationStrip: UIView {
 
         reactionIndicator.isHidden = true
         reactionIndicator.stopAnimating()
-        moreOptionIndicator.isHidden = true
-        moreOptionIndicator.stopAnimating()
         associatedControllers.forEach { $0.dismiss(animated: true) }
         associatedControllers = []
     }
@@ -155,10 +140,10 @@ class NoteOperationStrip: UIView {
 
     func updateDataSource() {
         restoreDefaultAppearance()
-        moreButtonInteractionDelegate.noteId = nil
+        let note = self.note
+        moreButton.isEnabled = note != nil
 
         guard let note else { return }
-        moreButtonInteractionDelegate.noteId = note.noteId
 
         // reaction button could change
         if !note.userReaction.isEmpty {

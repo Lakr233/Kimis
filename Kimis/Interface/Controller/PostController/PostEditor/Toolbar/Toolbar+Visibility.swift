@@ -20,7 +20,7 @@ extension PostEditorToolbarView {
                 post.visibility = .home
             }),
             // TODO: mail to target
-        ], toolIcon: { post in
+        ], accessibilityLabel: L10n.text("Post Visibility"), toolIcon: { post in
             switch post.visibility {
             case .public: .fluent(.globe_person_filled)
             case .followers: .fluent(.checkbox_person_filled)

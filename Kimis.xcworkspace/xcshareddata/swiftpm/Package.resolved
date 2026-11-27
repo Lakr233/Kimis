@@ -10,15 +10,6 @@
       }
     },
     {
-      "identity" : "chidorimenu",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/Lakr233/ChidoriMenu",
-      "state" : {
-        "revision" : "27a1a96565fa934da56abb3a926318d5bee70e4d",
-        "version" : "4.0.0"
-      }
-    },
-    {
       "identity" : "choreographer",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/unixzii/Choreographer",

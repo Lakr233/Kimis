@@ -17,7 +17,6 @@
 		50BED22029277EC200C9D7E2 /* SDWebImage in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED21F29277EC200C9D7E2 /* SDWebImage */; };
 		50BED22329277FE100C9D7E2 /* IQKeyboardManagerSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED22229277FE100C9D7E2 /* IQKeyboardManagerSwift */; };
 		50BED2262927802700C9D7E2 /* SPIndicator in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED2252927802700C9D7E2 /* SPIndicator */; };
-		50F922B82E8AD95200D1E2C1 /* ChidoriMenu in Frameworks */ = {isa = PBXBuildFile; productRef = 50F922B72E8AD95200D1E2C1 /* ChidoriMenu */; };
 		F53594A5EE654E2D2AE8B776 /* LookInsideServer in Frameworks */ = {isa = PBXBuildFile; productRef = 3BB89EA3C6192F7FC865CAF5 /* LookInsideServer */; };
 		FB1200000000000000000100 /* Litext in Frameworks */ = {isa = PBXBuildFile; productRef = FB1200000000000000000102 /* Litext */; };
 		FB1200000000000000000200 /* MarkdownView in Frameworks */ = {isa = PBXBuildFile; productRef = FB1200000000000000000202 /* MarkdownView */; };
@@ -66,7 +65,6 @@
 				5011D503293B477C0088173F /* IDNA in Frameworks */,
 				505318F6297EAC07005E30DE /* KeychainAccess in Frameworks */,
 				50443F862927B9190077523F /* Source in Frameworks */,
-				50F922B82E8AD95200D1E2C1 /* ChidoriMenu in Frameworks */,
 				50BED22029277EC200C9D7E2 /* SDWebImage in Frameworks */,
 				5066F6962E8BD63300857C1E /* GlyphixTextFx in Frameworks */,
 				FB1200000000000000000300 /* ListViewKit in Frameworks */,
@@ -136,7 +134,6 @@
 				50443F852927B9190077523F /* Source */,
 				5011D502293B477C0088173F /* IDNA */,
 				505318F5297EAC07005E30DE /* KeychainAccess */,
-				50F922B72E8AD95200D1E2C1 /* ChidoriMenu */,
 				5066F6952E8BD63300857C1E /* GlyphixTextFx */,
 				FB1200000000000000000302 /* ListViewKit */,
 				FB1200000000000000000102 /* Litext */,
@@ -183,7 +180,6 @@
 				50BED2242927802700C9D7E2 /* XCRemoteSwiftPackageReference "SPIndicator" */,
 				5011D501293B477C0088173F /* XCRemoteSwiftPackageReference "IDNA-Cocoa" */,
 				505318F4297EAC07005E30DE /* XCRemoteSwiftPackageReference "KeychainAccess" */,
-				50F922B62E8AD95200D1E2C1 /* XCRemoteSwiftPackageReference "ChidoriMenu" */,
 				5066F6942E8BD63300857C1E /* XCRemoteSwiftPackageReference "GlyphixTextFx" */,
 				FB1200000000000000000301 /* XCRemoteSwiftPackageReference "ListViewKit" */,
 				FB1200000000000000000101 /* XCRemoteSwiftPackageReference "Litext" */,
@@ -590,14 +586,6 @@
 				minimumVersion = 0.0.0;
 			};
 		};
-		50F922B62E8AD95200D1E2C1 /* XCRemoteSwiftPackageReference "ChidoriMenu" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/Lakr233/ChidoriMenu";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 4.0.0;
-			};
-		};
 		75BCFF91A92E6145C346C5FC /* XCRemoteSwiftPackageReference "LookInside-Release" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/LookInsideApp/LookInside-Release.git";
@@ -686,11 +674,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 50BED2242927802700C9D7E2 /* XCRemoteSwiftPackageReference "SPIndicator" */;
 			productName = SPIndicator;
-		};
-		50F922B72E8AD95200D1E2C1 /* ChidoriMenu */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 50F922B62E8AD95200D1E2C1 /* XCRemoteSwiftPackageReference "ChidoriMenu" */;
-			productName = ChidoriMenu;
 		};
 		FB1200000000000000000102 /* Litext */ = {
 			isa = XCSwiftPackageProductDependency;

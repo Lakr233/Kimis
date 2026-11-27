@@ -29,11 +29,7 @@ extension PostEditorPollView {
         let container = UIView()
         let addChoiceButton = UIButton()
         let selectionTypeButton = UIButton()
-        let selectionTypeDelegate = MultipleSelectionDelegate()
-        let selectionMenuAnchor = UIView()
         let dateButton = UIButton()
-        let dateButtonDelegate = DatePickerDelegate()
-        let dateMenuAnchor = UIView()
 
         override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
             super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -80,9 +76,7 @@ extension PostEditorPollView {
             addChoiceButton.setImage(UIImage(systemName: "plus"), for: .normal)
             addChoiceButton.addTarget(self, action: #selector(addChoice), for: .touchUpInside)
 
-            container.addSubview(selectionMenuAnchor)
             container.addSubview(selectionTypeButton)
-            container.addSubview(dateMenuAnchor)
             container.addSubview(dateButton)
 
             selectionTypeButton.snp.makeConstraints { make in
@@ -94,17 +88,9 @@ extension PostEditorPollView {
             selectionTypeButton.imageView?.contentMode = .scaleAspectFit
             selectionTypeButton.imageView?.tintColor = .accent
             selectionTypeButton.backgroundColor = .accent.withAlphaComponent(0.1)
-            selectionTypeDelegate.getPost = { [weak self] in
-                self?.post
-            }
-
-            let selectionInteraction = UIContextMenuInteraction(delegate: selectionTypeDelegate)
-            selectionTypeButton.addInteraction(selectionInteraction)
-            selectionTypeButton.addTarget(self, action: #selector(selectPollType), for: .touchUpInside)
-            selectionMenuAnchor.snp.makeConstraints { make in
-                make.edges.equalTo(selectionTypeButton)
-            }
-            selectionTypeDelegate.anchor = selectionMenuAnchor
+            selectionTypeButton.accessibilityLabel = L10n.text("Poll Type")
+            selectionTypeButton.showsMenuAsPrimaryAction = true
+            selectionTypeButton.isEnabled = false
 
             dateButton.snp.makeConstraints { make in
                 make.left.equalTo(selectionTypeButton.snp.right).offset(spacing)
@@ -116,18 +102,9 @@ extension PostEditorPollView {
             dateButton.titleLabel?.font = .systemFont(ofSize: 16)
             dateButton.titleEdgeInsets = .init(horizontal: 8, vertical: 0)
             dateButton.setTitleColor(.accent, for: .normal)
-            dateButtonDelegate.getPost = { [weak self] in
-                self?.post
-            }
-            let dateButtonInteraction = UIContextMenuInteraction(delegate: dateButtonDelegate)
-            dateButton.addInteraction(dateButtonInteraction)
-            dateButton.addTarget(self, action: #selector(selectDate), for: .touchUpInside)
-            dateMenuAnchor.snp.makeConstraints { make in
-                make.edges.equalTo(dateButton)
-            }
-            dateButtonDelegate.anchor = dateMenuAnchor
-
-            updateButtonValues()
+            dateButton.accessibilityLabel = L10n.text("Poll Duration")
+            dateButton.showsMenuAsPrimaryAction = true
+            dateButton.isEnabled = false
         }
 
         @available(*, unavailable)
@@ -138,12 +115,22 @@ extension PostEditorPollView {
         override func prepareForReuse() {
             super.prepareForReuse()
             post = nil
+            selectionTypeButton.menu = nil
+            selectionTypeButton.isEnabled = false
+            selectionTypeButton.accessibilityValue = nil
+            dateButton.menu = nil
+            dateButton.isEnabled = false
+            dateButton.accessibilityValue = nil
             cancellable.forEach { $0.cancel() }
             cancellable = []
         }
 
         func bind(post: Post) {
             self.post = post
+            selectionTypeButton.menu = makeSelectionTypeMenu(for: post)
+            selectionTypeButton.isEnabled = true
+            dateButton.menu = makeDateMenu(for: post)
+            dateButton.isEnabled = true
 
             post.updated
                 .receive(on: DispatchQueue.main)
@@ -158,18 +145,22 @@ extension PostEditorPollView {
             guard let post else { return }
             if post.poll?.multiple ?? false {
                 selectionTypeButton.setImage(UIImage(systemName: "list.bullet"), for: .normal)
+                selectionTypeButton.accessibilityValue = L10n.text("Multiple Choice")
             } else {
                 selectionTypeButton.setImage(UIImage(systemName: "1.circle"), for: .normal)
+                selectionTypeButton.accessibilityValue = L10n.text("Single Choice")
             }
+            let dateTitle: String
             if let date = post.poll?.expiresAt {
                 let formatter = DateComponentsFormatter()
                 formatter.unitsStyle = .abbreviated
                 formatter.allowedUnits = [.day, .hour, .minute]
-                let str = formatter.string(from: date.timeIntervalSinceNow) ?? L10n.text("Unknown")
-                dateButton.setTitle(str, for: .normal)
+                dateTitle = formatter.string(from: date.timeIntervalSinceNow) ?? L10n.text("Unknown")
             } else {
-                dateButton.setTitle(L10n.text("Long Term"), for: .normal)
+                dateTitle = L10n.text("Long Term")
             }
+            dateButton.setTitle(dateTitle, for: .normal)
+            dateButton.accessibilityValue = dateTitle
         }
 
         @objc func addChoice() {
@@ -183,24 +174,30 @@ extension PostEditorPollView {
             }
         }
 
-        @objc func selectPollType() {
-            HapticGenerator.make(.selectionChanged)
-            selectionTypeButton.presentMenu()
+        private func makeSelectionTypeMenu(for post: Post) -> UIMenu {
+            UIMenu(children: [
+                UIAction(title: L10n.text("Single Choice"), image: UIImage(systemName: "1.circle")) { [weak post] _ in
+                    post?.poll?.multiple = false
+                },
+                UIAction(title: L10n.text("Multiple Choice"), image: UIImage(systemName: "list.bullet")) { [weak post] _ in
+                    post?.poll?.multiple = true
+                },
+            ])
         }
 
-        @objc func selectDate() {
-            HapticGenerator.make(.selectionChanged)
-            dateButton.presentMenu()
+        private func makeDateMenu(for post: Post) -> UIMenu {
+            UIMenu(children: DateSelection.allCases.map { dateSelection in
+                UIAction(title: dateSelection.describe) { [weak post] _ in
+                    if dateSelection.rawValue <= 5 {
+                        post?.poll?.expiresAt = nil
+                    } else {
+                        post?.poll?.expiresAt = Date().addingTimeInterval(dateSelection.rawValue + 1)
+                    }
+                }
+            })
         }
-    }
-}
 
-extension PostEditorPollView.PollEditorControlCell {
-    class DatePickerDelegate: NSObject, UIContextMenuInteractionDelegate {
-        weak var anchor: UIView?
-        var getPost: (() -> (Post?))?
-
-        enum DateSelection: Double, CaseIterable {
+        private enum DateSelection: Double, CaseIterable {
             case _5m = 300
             case _30m = 1800
             case _60m = 3600
@@ -217,64 +214,6 @@ extension PostEditorPollView.PollEditorControlCell {
                 formatter.unitsStyle = .abbreviated
                 formatter.allowedUnits = [.day, .hour, .minute]
                 return formatter.string(from: TimeInterval(interval)) ?? L10n.text("Unknown")
-            }
-        }
-
-        var dateSelection: DateSelection = ._1d
-
-        func contextMenuInteraction(_: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration _: UIContextMenuConfiguration) -> UITargetedPreview? {
-            guard let anchor else { return nil }
-            let parameters = UIPreviewParameters()
-            parameters.backgroundColor = .platformBackground
-            parameters.visiblePath = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 0, height: 0), cornerRadius: 0)
-            let preview = UITargetedPreview(view: anchor, parameters: parameters)
-            return preview
-        }
-
-        func contextMenuInteraction(_: UIContextMenuInteraction, configurationForMenuAtLocation _: CGPoint) -> UIContextMenuConfiguration? {
-            guard let post = getPost?() else { return nil }
-            return .init(identifier: nil, previewProvider: nil) { _ in
-                let menus = DateSelection.allCases.map { dateSelection in
-                    let describe = dateSelection.describe
-                    return UIAction(title: describe) { _ in
-                        if dateSelection.rawValue <= 5 {
-                            post.poll?.expiresAt = nil
-                        } else {
-                            post.poll?.expiresAt = Date().addingTimeInterval(dateSelection.rawValue + 1)
-                        }
-                    }
-                }
-                return UIMenu(children: menus)
-            }
-        }
-    }
-}
-
-extension PostEditorPollView.PollEditorControlCell {
-    class MultipleSelectionDelegate: NSObject, UIContextMenuInteractionDelegate {
-        weak var anchor: UIView?
-        var getPost: (() -> (Post?))?
-
-        func contextMenuInteraction(_: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration _: UIContextMenuConfiguration) -> UITargetedPreview? {
-            guard let anchor else { return nil }
-            let parameters = UIPreviewParameters()
-            parameters.backgroundColor = .platformBackground
-            parameters.visiblePath = UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 0, height: 0), cornerRadius: 0)
-            let preview = UITargetedPreview(view: anchor, parameters: parameters)
-            return preview
-        }
-
-        func contextMenuInteraction(_: UIContextMenuInteraction, configurationForMenuAtLocation _: CGPoint) -> UIContextMenuConfiguration? {
-            guard let post = getPost?() else { return nil }
-            return .init(identifier: nil, previewProvider: nil) { _ in
-                UIMenu(children: [
-                    UIAction(title: L10n.text("Single Choice"), image: UIImage(systemName: "1.circle")) { _ in
-                        post.poll?.multiple = false
-                    },
-                    UIAction(title: L10n.text("Multiple Choice"), image: UIImage(systemName: "list.bullet")) { _ in
-                        post.poll?.multiple = true
-                    },
-                ])
             }
         }
     }
