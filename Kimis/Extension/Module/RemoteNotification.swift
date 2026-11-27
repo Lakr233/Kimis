@@ -5,41 +5,11 @@
 //  Created by Lakr Aream on 2023/1/15.
 //
 
+import Foundation
 import Source
-import UIKit
 
 extension RemoteNotification.Kind {
-    var tintIcon: UIImage? {
-        switch self {
-        case .note: UIImage(systemName: "bell.badge")
-        case .follow: UIImage(systemName: "person.crop.circle.badge.plus")
-        case .mention: UIImage(systemName: "at")
-        case .reply: UIImage(systemName: "arrowshape.turn.up.left.circle.fill")
-        case .renote: UIImage(systemName: "arrowshape.turn.up.right.circle.fill")
-        case .quote: UIImage(systemName: "quote.bubble")
-        case .reaction: nil
-        case .groupedReaction: UIImage(systemName: "heart")
-        case .groupedRenote: Self.renote.tintIcon
-        case .pollVote: UIImage(systemName: "checkmark.circle.fill")
-        case .pollEnded: UIImage(systemName: "timeline.selection")
-        case .receiveFollowRequest: UIImage(systemName: "person.crop.square")
-        case .followRequestAccepted: UIImage(systemName: "person.crop.circle.badge.checkmark")
-        case .groupInvited: UIImage(systemName: "person.fill.badge.plus")
-        case .app: UIImage(systemName: "app.badge.fill")
-        case .scheduledNotePosted: UIImage(systemName: "paperplane")
-        case .scheduledNotePostFailed: UIImage(systemName: "exclamationmark.triangle")
-        case .roleAssigned: UIImage(systemName: "checkmark.shield")
-        case .chatRoomInvitationReceived: UIImage(systemName: "bubble.left.and.bubble.right")
-        case .achievementEarned: UIImage(systemName: "rosette")
-        case .exportCompleted: UIImage(systemName: "archivebox")
-        case .login: UIImage(systemName: "lock.shield")
-        case .createToken: UIImage(systemName: "key")
-        case .test: UIImage(systemName: "bell.badge")
-        case .unknown: UIImage(systemName: "bell")
-        }
-    }
-
-    var compactEmoji: String {
+    var actionEmoji: String {
         switch self {
         case .note: "📝"
         case .follow, .receiveFollowRequest: "👤"

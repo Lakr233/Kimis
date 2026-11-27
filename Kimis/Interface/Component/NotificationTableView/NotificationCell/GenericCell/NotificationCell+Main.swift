@@ -5,7 +5,7 @@
 //  Created by Lakr Aream on 2022/11/30.
 //
 
-import Combine
+import SDWebImage
 import UIKit
 
 extension NotificationCell {
@@ -13,9 +13,9 @@ extension NotificationCell {
         static let titleLineLimit: Int = 2
         static let descriptionLineLimit: Int = 12
 
-        let actionView = UIImageView()
-        let reactionLabel = UILabel()
-        let reactionImageView = MKImageView()
+        private let actionLabel = UILabel()
+        private let reactionImageView = SDAnimatedImageView()
+        private var customReactionURL: URL?
         let unreadTintView = UIView()
         let avatarView = AvatarView()
         let avatarButton = UIButton()
@@ -28,25 +28,20 @@ extension NotificationCell {
         override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
             super.init(style: style, reuseIdentifier: reuseIdentifier)
 
-            actionView.contentMode = .scaleAspectFit
-            actionView.tintColor = .accent
-            reactionLabel.font = .systemFont(ofSize: 64)
-            reactionLabel.numberOfLines = 1
-            reactionLabel.minimumScaleFactor = 0.001
-            reactionLabel.adjustsFontSizeToFitWidth = true
-            reactionLabel.textAlignment = .center
+            actionLabel.numberOfLines = 1
+            actionLabel.minimumScaleFactor = 0.5
+            actionLabel.adjustsFontSizeToFitWidth = true
+            actionLabel.textAlignment = .center
+            actionLabel.isHidden = true
             reactionImageView.contentMode = .scaleAspectFit
-            reactionImageView.layer.cornerRadius = 2
-
-            actionView.isHidden = true
-            reactionLabel.isHidden = true
-            reactionImageView.isHidden = true
+            reactionImageView.isAccessibilityElement = false
 
             titleTextView.textContainer.maximumNumberOfLines = Self.titleLineLimit
             mainTextView.textContainer.maximumNumberOfLines = Self.descriptionLineLimit
 
             compactLabel.numberOfLines = 1
             compactLabel.lineBreakMode = .byTruncatingTail
+            compactLabel.textAlignment = .left
             compactLabel.textColor = .systemBlackAndWhite
             compactLabel.isHidden = true
 
@@ -55,7 +50,7 @@ extension NotificationCell {
             unreadTintView.backgroundColor = .systemPink
 
             let views: [UIView] = [
-                actionView, reactionImageView, reactionLabel,
+                actionLabel, reactionImageView,
                 avatarView, avatarButton, titleTextView,
                 mainTextView, footerTextView, compactLabel,
                 unreadTintView,
@@ -66,9 +61,8 @@ extension NotificationCell {
         override func layoutSubviews() {
             super.layoutSubviews()
             if let get = context?.snapshot, let snapshot = get as? Snapshot {
-                actionView.frame = snapshot.actionViewRect
-                reactionImageView.frame = actionView.frame
-                reactionLabel.frame = actionView.frame
+                actionLabel.frame = snapshot.actionViewRect
+                reactionImageView.frame = snapshot.actionViewRect
                 avatarView.frame = snapshot.avatarViewRect
                 avatarButton.frame = avatarView.frame
                 titleTextView.frame = snapshot.titleTextViewRect
@@ -78,7 +72,8 @@ extension NotificationCell {
                 unreadTintView.frame = snapshot.unreadTintViewRect
             } else {
                 assert(context?.snapshot == nil)
-                actionView.frame = .zero
+                actionLabel.frame = .zero
+                reactionImageView.frame = .zero
                 avatarView.frame = .zero
                 avatarButton.frame = .zero
                 titleTextView.frame = .zero
@@ -94,9 +89,7 @@ extension NotificationCell {
         override func prepareForReuse() {
             super.prepareForReuse()
             unreadTintView.isHidden = true
-            actionView.image = nil
-            reactionLabel.text = ""
-            reactionImageView.loadImage(with: nil)
+            loadActionGlyph(nil)
             avatarView.loadImage(with: nil)
             titleTextView.attributedText = nil
             mainTextView.attributedText = nil
@@ -104,9 +97,6 @@ extension NotificationCell {
             compactLabel.text = nil
             compactLabel.accessibilityLabel = nil
             compactLabel.isHidden = true
-            actionView.isHidden = true
-            reactionLabel.isHidden = true
-            reactionImageView.isHidden = true
         }
 
         override func load(_ context: NotificationCell.Context) {
@@ -114,7 +104,9 @@ extension NotificationCell {
 
             unreadTintView.isHidden = context.read
 
-            if let snapshot = context.snapshot as? Snapshot {
+            let snapshot = context.snapshot as? Snapshot
+            loadActionGlyph(snapshot?.actionGlyph)
+            if let snapshot {
                 let compact = snapshot.compactLine
                 compactLabel.isHidden = compact == nil
                 titleTextView.isHidden = compact != nil
@@ -122,15 +114,11 @@ extension NotificationCell {
                 footerTextView.isHidden = compact != nil
                 if let compact {
                     compactLabel.font = compact.font
-                    compactLabel.text = "\(compact.emoji) \(compact.text)"
+                    compactLabel.text = compact.text
                     compactLabel.accessibilityLabel = compact.text
                     avatarView.loadImage(with: nil)
-                    reactionImageView.loadImage(with: nil)
                     avatarView.isHidden = true
                     avatarButton.isHidden = true
-                    actionView.isHidden = true
-                    reactionLabel.isHidden = true
-                    reactionImageView.isHidden = true
                     return
                 }
 
@@ -140,29 +128,29 @@ extension NotificationCell {
                 footerTextView.attributedText = snapshot.footerText
                 avatarView.isHidden = snapshot.avatarViewRect.isEmpty
                 avatarButton.isHidden = avatarView.isHidden || context.notification?.actorId == nil
+            }
+        }
 
-                actionView.image = snapshot.actionImage
-                actionView.isHidden = false
-                reactionLabel.isHidden = true
-                reactionImageView.isHidden = true
-                if context.notification?.type == .reaction, let reaction = context.notification?.reaction, !reaction.isEmpty {
-                    if reaction.hasPrefix(":"), reaction.hasSuffix(":") {
-                        let name = String(reaction.dropFirst().dropLast())
-                        if let url = source?.host
-                            .appendingPathComponent("emoji")
-                            .appendingPathComponent(name)
-                            .appendingPathExtension("webp")
-                        {
-                            reactionImageView.loadImage(with: .init(url: url))
-                            reactionImageView.isHidden = false
-                            actionView.isHidden = true
-                        }
-                    } else {
-                        reactionLabel.text = reaction
-                        reactionLabel.isHidden = false
-                        actionView.isHidden = true
-                    }
-                }
+        private func loadActionGlyph(_ glyph: Snapshot.ActionGlyph?) {
+            actionLabel.font = glyph?.font
+            actionLabel.text = glyph?.emoji
+            actionLabel.isHidden = glyph == nil
+            actionLabel.isAccessibilityElement = glyph?.isSpoken == true
+
+            reactionImageView.sd_cancelCurrentImageLoad()
+            reactionImageView.image = nil
+            customReactionURL = glyph?.customEmojiURL
+            guard let url = customReactionURL else { return }
+
+            // Leave the fallback visible until the custom emoji is available.
+            reactionImageView.sd_setImage(
+                with: url,
+                placeholderImage: nil,
+                options: [.retryFailed, .avoidAutoSetImage],
+            ) { [weak self] image, _, _, _ in
+                guard let self, customReactionURL == url, let image else { return }
+                reactionImageView.image = image
+                actionLabel.isHidden = true
             }
         }
 
@@ -177,8 +165,14 @@ extension NotificationCell {
 
 extension NotificationCell.MainCell {
     class Snapshot: AnySnapshot {
-        struct CompactLine: Hashable {
+        struct ActionGlyph: Hashable {
             let emoji: String
+            let font: UIFont
+            let customEmojiURL: URL?
+            let isSpoken: Bool
+        }
+
+        struct CompactLine: Hashable {
             let text: String
             let font: UIFont
         }
@@ -190,7 +184,7 @@ extension NotificationCell.MainCell {
         var width: CGFloat = 0
         var height: CGFloat = 0
 
-        var actionImage: UIImage?
+        var actionGlyph: ActionGlyph?
         var actionViewRect: CGRect = .zero
         var avatarImage: MKImageView.Request?
         var avatarViewRect: CGRect = .zero
@@ -206,7 +200,7 @@ extension NotificationCell.MainCell {
         func hash(into hasher: inout Hasher) {
             hasher.combine(width)
             hasher.combine(height)
-            hasher.combine(actionImage)
+            hasher.combine(actionGlyph)
             hasher.combine(actionViewRect)
             hasher.combine(avatarImage)
             hasher.combine(avatarViewRect)
@@ -253,7 +247,7 @@ extension NotificationCell.MainCell.Snapshot {
         let notification = hint.row.leading
 
         let padding = IH.preferredPadding(usingWidth: width)
-        let tintSize = CGSize(width: 24, height: 24)
+        let glyphSize: CGFloat = 24
         let avatarR = NotePreview.defaultAvatarSize + IH.preferredAvatarSizeOffset(usingWidth: width)
         let avatarSize = CGSize(width: avatarR, height: avatarR)
         let horizontalSpacing: CGFloat = 8
@@ -262,23 +256,31 @@ extension NotificationCell.MainCell.Snapshot {
         let user = notification.actor(in: source)
 
         // Preserve client groups and actor-backed rows even when the actor isn't cached.
-        if hint.row.count == 1, notification.actorId == nil, user == nil {
+        let isCompact = hint.row.count == 1 && notification.actorId == nil && user == nil
+        let traits = UITraitCollection(preferredContentSizeCategory: hint.contentSizeCategory)
+        let fontMetrics = UIFontMetrics(forTextStyle: .body)
+        // Scale the glyph within the fixed column without shifting the full row's content.
+        let glyphFont = fontMetrics.scaledFont(for: .systemFont(ofSize: 18), maximumPointSize: 20, compatibleWith: traits)
+        actionGlyph = makeActionGlyph(for: notification, source: source, font: glyphFont, isCompact: isCompact)
+        actionViewRect = CGRect(x: padding, y: padding, width: glyphSize, height: glyphSize)
+        let contentAlignment = actionViewRect.maxX + horizontalSpacing
+        let contentWidth = width - padding - contentAlignment
+
+        if isCompact {
             let text = hint.row.messageLines
                 .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
                 .filter { !$0.isEmpty }
                 .joined(separator: " / ")
             let baseSize = CGFloat(AppConfig.current.defaultNoteFontSize) + IH.preferredFontSizeOffset(usingWidth: width)
-            let font = UIFontMetrics(forTextStyle: .body).scaledFont(
-                for: .systemFont(ofSize: baseSize),
-                compatibleWith: UITraitCollection(preferredContentSizeCategory: hint.contentSizeCategory),
-            )
-            compactLine = CompactLine(emoji: notification.type.compactEmoji, text: text, font: font)
+            let font = fontMetrics.scaledFont(for: .systemFont(ofSize: baseSize), compatibleWith: traits)
+            compactLine = CompactLine(text: text, font: font)
             mainTextViewRect = CGRect(
-                x: padding,
+                x: contentAlignment,
                 y: padding,
-                width: max(0, width - 2 * padding - horizontalSpacing - unreadSize),
-                height: max(tintSize.height, ceil(font.lineHeight)),
+                width: max(0, contentWidth - horizontalSpacing - unreadSize),
+                height: max(glyphSize, ceil(font.lineHeight)),
             )
+            actionViewRect.origin.y = mainTextViewRect.midY - glyphSize / 2
             unreadTintViewRect = CGRect(
                 x: width - padding - unreadSize,
                 y: mainTextViewRect.midY - unreadSize / 2,
@@ -300,16 +302,6 @@ extension NotificationCell.MainCell.Snapshot {
             return parser
         }()
 
-        let actionImage = notification.type.tintIcon ?? UIImage(systemName: "heart")
-        let actionImageRect = CGRect(
-            x: padding,
-            y: padding,
-            width: tintSize.width,
-            height: tintSize.height,
-        )
-
-        let contentAlignment = actionImageRect.maxX + horizontalSpacing
-        let contentWidth = width - padding - contentAlignment
         var contentStart: CGFloat = padding
 
         var avatarImage: MKImageView.Request?
@@ -324,7 +316,7 @@ extension NotificationCell.MainCell.Snapshot {
             )
             avatarViewRect = CGRect(
                 x: contentAlignment,
-                y: actionImageRect.minX,
+                y: padding,
                 width: avatarSize.width,
                 height: avatarSize.height,
             )
@@ -387,18 +379,16 @@ extension NotificationCell.MainCell.Snapshot {
         )
 
         let unreadTintViewRect = CGRect(
-            x: actionImageRect.center.x - unreadSize / 2,
-            y: actionImageRect.maxY + verticalSpacing,
+            x: actionViewRect.midX - unreadSize / 2,
+            y: actionViewRect.maxY + verticalSpacing,
             width: unreadSize,
             height: unreadSize,
         )
 
-        let cellHeight = max(footerTextRect.maxY, actionImageRect.maxY) + padding
+        let cellHeight = max(footerTextRect.maxY, actionViewRect.maxY) + padding
 
         self.width = width
         height = cellHeight
-        self.actionImage = actionImage
-        actionViewRect = actionImageRect
         self.avatarImage = avatarImage
         self.avatarViewRect = avatarViewRect
         self.titleText = titleText
@@ -410,10 +400,28 @@ extension NotificationCell.MainCell.Snapshot {
         self.unreadTintViewRect = unreadTintViewRect
     }
 
+    private func makeActionGlyph(for notification: RemoteNotification, source: Source?, font: UIFont, isCompact: Bool) -> ActionGlyph {
+        let fallback = notification.type.actionEmoji
+        if notification.type == .reaction, let reaction = notification.reaction {
+            if reaction.hasPrefix(":"), reaction.hasSuffix(":"), reaction.count > 2 {
+                let name = String(reaction.dropFirst().dropLast())
+                let url = source?.host.appendingPathComponent("emoji").appendingPathComponent(name).appendingPathExtension("webp")
+                return ActionGlyph(emoji: fallback, font: font, customEmojiURL: url, isSpoken: false)
+            }
+            // Keep the complete Unicode grapheme, including modifiers, flags and keycaps.
+            if reaction.count == 1, reaction.unicodeScalars.contains(where: {
+                ($0.value > 0x7F && $0.properties.isEmoji) || $0.value == 0x20E3
+            }) {
+                return ActionGlyph(emoji: reaction, font: font, customEmojiURL: nil, isSpoken: !isCompact)
+            }
+        }
+        return ActionGlyph(emoji: fallback, font: font, customEmojiURL: nil, isSpoken: false)
+    }
+
     func invalidate() {
         width = 0
         height = 0
-        actionImage = nil
+        actionGlyph = nil
         actionViewRect = .zero
         avatarImage = nil
         avatarViewRect = .zero
