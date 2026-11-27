@@ -1,6 +1,6 @@
 import Combine
 import Foundation
-import LRUCache
+import KimisLRUCache
 import SQLite
 
 public class KVStorage<T: Codable & Identifiable & Equatable> where T.ID == String {

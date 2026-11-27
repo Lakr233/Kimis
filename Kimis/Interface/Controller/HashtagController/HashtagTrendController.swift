@@ -10,7 +10,7 @@ import Source
 import UIKit
 
 class HashtagTrendController: ViewController {
-    let tableView = TrendingTableView()
+    private lazy var trendingList = TrendingList(source: source)
     let refreshControl = UIRefreshControl()
 
     init() {
@@ -26,14 +26,15 @@ class HashtagTrendController: ViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        view.addSubview(tableView)
-        tableView.snp.makeConstraints { make in
+        let scrollView = trendingList.scrollView
+        view.addSubview(scrollView)
+        scrollView.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview()
             // respect the horizontal safe area (status bar column and vertical bars on iPhone Duo)
             make.left.right.equalTo(view.safeAreaLayoutGuide)
         }
 
-        tableView.refreshControl = refreshControl
+        scrollView.refreshControl = refreshControl
         refreshControl.addTarget(self, action: #selector(refreshControlValue), for: .valueChanged)
 
         source?.trending.populateTrending()

@@ -6,7 +6,7 @@
 //
 
 import Combine
-import GlyphixTextFx
+import Litext
 import Source
 import UIKit
 
@@ -35,7 +35,7 @@ class PostEditorToolbarView: UIView {
     let sep = UIView()
     let stackView = UIStackView()
     let scrollView = UIScrollView()
-    let textLengthLimitLabel = GlyphixTextLabel()
+    let textLengthLimitLabel = PostEditorCounterLabel(alignment: .right)
 
     var toolButtons: [ToolItemButton] = []
 
@@ -55,10 +55,6 @@ class PostEditorToolbarView: UIView {
             make.height.equalTo(0.5)
         }
 
-        textLengthLimitLabel.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
-        textLengthLimitLabel.numberOfLines = 1
-        textLengthLimitLabel.textAlignment = .trailing
-        textLengthLimitLabel.isBlurEffectEnabled = true
         addSubview(textLengthLimitLabel)
         textLengthLimitLabel.snp.makeConstraints { make in
             make.right.equalToSuperview().offset(-Self.spacing)
@@ -102,10 +98,10 @@ class PostEditorToolbarView: UIView {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.updateIcons()
-                self?.updateViewsForPost()
+                self?.updateTextLimit()
             }
             .store(in: &cancellable)
-        updateViewsForPost()
+        updateTextLimit()
 
         setNeedsLayout()
     }
@@ -130,23 +126,16 @@ class PostEditorToolbarView: UIView {
         }
     }
 
-    func updateViewsForPost() {
-        withUIKitAnimation {
-            self.updateTextLimit(withPost: self.post)
-        }
-    }
-
-    func updateTextLimit(withPost post: Post) {
-        var textLeft = source?.instance.maxNoteTextLength ?? 0
-        textLeft -= post.text.count
-        textLengthLimitLabel.text = "\(textLeft)"
-        if textLeft <= 0 {
-            textLengthLimitLabel.textColor = .systemRed
+    private func updateTextLimit() {
+        let textLeft = (source?.instance.maxNoteTextLength ?? 0) - post.text.count
+        let color: UIColor = if textLeft <= 0 {
+            .systemRed
         } else if textLeft <= 10 {
-            textLengthLimitLabel.textColor = .systemOrange
+            .systemOrange
         } else {
-            textLengthLimitLabel.textColor = .accent
+            .accent
         }
+        textLengthLimitLabel.setText("\(textLeft)", color: color)
     }
 
     func resolveFilesAndUpload(at files: [URL]) {
@@ -163,5 +152,74 @@ class PostEditorToolbarView: UIView {
             return
         }
         nav.pushViewController(controller, animated: true)
+    }
+}
+
+/// A static, single-line counter for the toolbar and attachment upload rows.
+final class PostEditorCounterLabel: UIView {
+    private let label = TextLabelView(frame: .zero)
+    private let font = UIFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+    private let paragraphStyle = NSMutableParagraphStyle()
+    private var text = ""
+    private var color = UIColor.accent
+
+    init(alignment: NSTextAlignment) {
+        super.init(frame: .zero)
+        paragraphStyle.alignment = alignment
+        isUserInteractionEnabled = false
+        accessibilityTraits = .staticText
+        label.isAccessibilityElement = false
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError()
+    }
+
+    func setText(_ text: String, color: UIColor = .accent) {
+        guard self.text != text || self.color != color else { return }
+        self.text = text
+        self.color = color
+        accessibilityLabel = text.isEmpty ? nil : text
+        isAccessibilityElement = !text.isEmpty
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Litext lays out from the top. Center a one-line drawing area in the fixed counter slot.
+        let height = font.lineHeight.rounded(.up)
+        label.frame = CGRect(x: 0, y: (bounds.height - height) / 2, width: bounds.width, height: height)
+        label.attributedText = NSAttributedString(string: textFitting(width: bounds.width), attributes: [
+            .font: font,
+            .foregroundColor: color.resolvedColor(with: traitCollection),
+            .paragraphStyle: paragraphStyle,
+        ])
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            setNeedsLayout()
+        }
+    }
+
+    private func textFitting(width: CGFloat) -> String {
+        func fits(_ string: String) -> Bool {
+            (string as NSString).size(withAttributes: [.font: font]).width <= width
+        }
+
+        guard !fits(text) else { return text }
+        // Truncate before handing the text to Litext so it cannot wrap. VoiceOver gets the full value.
+        let ellipsis = "…"
+        guard fits(ellipsis) else { return "" }
+        var prefix = text[...]
+        while !prefix.isEmpty {
+            prefix.removeLast()
+            let candidate = String(prefix) + ellipsis
+            if fits(candidate) { return candidate }
+        }
+        return ellipsis
     }
 }

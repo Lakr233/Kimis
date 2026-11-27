@@ -6,7 +6,6 @@
 //
 
 import Combine
-import GlyphixTextFx
 import QuickLook
 import UIKit
 
@@ -21,7 +20,7 @@ extension AttachUploadController {
         let previewThumbnail = UIImageView()
         let titleView = UILabel()
         let subtitleView = UILabel()
-        let progressLabel = GlyphixTextLabel()
+        let progressLabel = PostEditorCounterLabel(alignment: .left)
         let progressBackground = UIView()
 
         var request: UploadRequest?
@@ -76,9 +75,6 @@ extension AttachUploadController {
                 make.edges.equalTo(previewHolder)
             }
 
-            progressLabel.textAlignment = .leading
-            progressLabel.textColor = .accent
-            progressLabel.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
             progressLabel.snp.makeConstraints { make in
                 make.top.bottom.equalToSuperview().inset(UIEdgeInsets(inset: padding))
                 make.right.equalToSuperview().offset(-horizontalEdge)
@@ -111,7 +107,7 @@ extension AttachUploadController {
                 previewThumbnail.image = nil
                 titleView.text = ""
                 subtitleView.text = ""
-                progressLabel.text = ""
+                progressLabel.setText("")
                 setNeedsLayout()
             }
         }
@@ -150,7 +146,7 @@ extension AttachUploadController {
             let attr = try? FileManager.default.attributesOfItem(atPath: request.assetFile.path)
             let size = attr?[FileAttributeKey.size] as? UInt64 ?? 0
             subtitleView.text = "\(ByteCountFormatter().string(fromByteCount: Int64(size))), \(decodeFileName(url: request.assetFile))"
-            progressLabel.text = "\(Int(request.progress * 100))%"
+            progressLabel.setText("\(Int(request.progress * 100))%")
             preparerThumbnail(for: request)
             if animated {
                 withUIKitAnimation { self.layoutSubviews() }

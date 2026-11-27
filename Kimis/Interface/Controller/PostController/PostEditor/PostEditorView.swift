@@ -6,7 +6,6 @@
 //
 
 import Combine
-import GlyphixTextFx
 import Source
 import UIKit
 
@@ -25,7 +24,6 @@ class PostEditorView: UIView, UITextViewDelegate {
     private let spacing: CGFloat
     private let placeholder = TextView.noneInteractive()
     private let visibilityButton = UIButton()
-    private let textLimitLabel = GlyphixTextLabel()
     private let mainTextEditor = TextView(editable: true, selectable: true, disableLink: true)
     private let pollEditor: PostEditorPollView
     private let attachmentsEditor: PostEditorAttachmentView
@@ -55,7 +53,6 @@ class PostEditorView: UIView, UITextViewDelegate {
         addSubviews([
             mainTextEditor,
             placeholder,
-            textLimitLabel,
             pollEditor,
             attachmentsEditor,
         ])
@@ -67,8 +64,6 @@ class PostEditorView: UIView, UITextViewDelegate {
         mainTextEditor.text = ""
         mainTextEditor.delegate = self
         mainTextEditor.font = textParser.getFont()
-        textLimitLabel.font = textParser.getMonospacedFont()
-        textLimitLabel.textColor = textParser.color.secondary
 
         mainTextEditor.inputAccessoryView = toolbar
 

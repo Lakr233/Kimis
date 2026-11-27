@@ -217,6 +217,22 @@ class SettingController: ViewController {
                     tableView.parentViewController?.present(LicenseController(), animated: true)
                 }
             },
+            .init {
+                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+                cell.textLabel?.text = PostFormattingGuideController.guideTitle
+                cell.textLabel?.textColor = .accent
+                cell.accessoryType = .disclosureIndicator
+                return cell
+            } action: { tableView in
+                guard let presenter = tableView.parentViewController else { return }
+                let guide = PostFormattingGuideController()
+                if let navigation = presenter.navigationController {
+                    navigation.pushViewController(guide, animated: true)
+                } else {
+                    guide.addDismissButton()
+                    presenter.present(UINavigationController(rootViewController: guide), animated: true)
+                }
+            },
             .init(configure: {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
                 cell.textLabel?.text = L10n.text("Get Source Code")

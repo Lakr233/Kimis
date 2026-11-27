@@ -31,11 +31,11 @@ let package = Package(
         // save data and load from database goes into
         .target(name: "Storage", dependencies: [
             "ModuleBridge",
-            "LRUCache",
+            "KimisLRUCache",
             .product(name: "SQLite", package: "SQLite.swift"),
         ]),
 
-        .target(name: "LRUCache"),
+        .target(name: "KimisLRUCache", path: "Sources/LRUCache"),
 
         // define
         .target(name: "Module", dependencies: ["SwiftDate"]),
