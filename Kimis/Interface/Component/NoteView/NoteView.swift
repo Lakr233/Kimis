@@ -26,6 +26,7 @@ class NoteView: UIView {
     let avatarButton = UIButton()
     let userHeaderText = TextView(editable: false, selectable: true)
     let mainText = NoteBodyTextView(editable: false, selectable: true)
+    private var markdownText: NoteMarkdownBodyView?
     let pollView = PollView()
     let attachments = NoteAttachmentView()
     let renotePreview = NotePreviewSimple()
@@ -73,7 +74,8 @@ class NoteView: UIView {
             avatarButton.frame = snapshot.avatarRect
             userHeaderText.frame = snapshot.userHeaderTextRect
             mainText.frame = snapshot.mainTextRect
-            mainText.isHidden = snapshot.mainTextRect.size.height <= 0
+            mainText.isHidden = markdownText != nil || snapshot.mainTextRect.size.height <= 0
+            markdownText?.frame = snapshot.mainTextRect
             pollView.frame = snapshot.pollViewRect
             pollView.isHidden = snapshot.pollViewRect.size.height <= 0
             attachments.frame = snapshot.attachmentsRect
@@ -115,6 +117,8 @@ class NoteView: UIView {
         avatar.clear()
         userHeaderText.attributedText = nil
         mainText.attributedText = .init()
+        markdownText?.removeFromSuperview()
+        markdownText = nil
         pollView.snapshot = nil
         attachments.snapshot = nil
         renotePreview.snapshot = nil
@@ -131,7 +135,17 @@ class NoteView: UIView {
         }
         avatar.loadImage(with: .init(url: snapshot.user.avatarUrl, blurHash: snapshot.user.avatarBlurHash))
         userHeaderText.attributedText = snapshot.userHeaderText
+        markdownText?.removeFromSuperview()
+        markdownText = nil
+        if let body = snapshot.markdownBody {
+            let view = NoteMarkdownBodyView()
+            view.frame = snapshot.mainTextRect
+            body.display(in: view)
+            insertSubview(view, aboveSubview: mainText)
+            markdownText = view
+        }
         mainText.attributedText = snapshot.mainText
+        mainText.isHidden = markdownText != nil || snapshot.mainTextRect.size.height <= 0
         pollView.snapshot = snapshot.voteSnapshot
         attachments.snapshot = snapshot.attachmentSnapshot
         renotePreview.snapshot = snapshot.renoteSnapshot
@@ -180,6 +194,7 @@ extension NoteView {
         var userHeaderText: NSMutableAttributedString = .init()
         var mainTextRect: CGRect = .zero
         var mainText: NSMutableAttributedString = .init()
+        var markdownBody: NoteMarkdownBody?
         var pollViewRect: CGRect = .zero
         var attachmentsRect: CGRect = .zero
         var renoteViewRect: CGRect = .zero
@@ -206,6 +221,7 @@ extension NoteView {
             hasher.combine(userHeaderText)
             hasher.combine(mainTextRect)
             hasher.combine(mainText)
+            hasher.combine(markdownBody)
             hasher.combine(pollViewRect)
             hasher.combine(attachmentsRect)
             hasher.combine(renoteViewRect)
@@ -305,13 +321,31 @@ extension NoteView.Snapshot {
 
         textParser.options.fontSizeOffset += 2
 
-        let mainText = textParser.compileNoteBody(withNote: note, inlineImageWidth: width)
-        let mainTextFittingSize = mainText.measureHeight(usingWidth: width)
+        let markdown: (body: NoteMarkdownBody, height: CGFloat)? = if note.contentWarning == nil,
+           note.mentions.isEmpty, note.tags.isEmpty, !note.attachments.contains(where: \.isSensitive),
+           textParser.source?.users.retain(note.userId) != nil
+        {
+            NoteMarkdownBody.prepare(
+                text: note.text,
+                width: width,
+                font: textParser.getFont(),
+                color: textParser.color.text,
+                lineSpacing: textParser.paragraphStyle.lineSpacing,
+            )
+        } else {
+            nil
+        }
+        let mainText = markdown == nil
+            ? textParser.compileNoteBody(withNote: note, inlineImageWidth: width)
+            : NSMutableAttributedString()
+        let bodyHeight = markdown?.height ?? (mainText.length > 0
+            ? mainText.measureHeight(usingWidth: width)
+            : -verticalSpacing)
         let mainTextViewRect = CGRect(
             x: 0,
             y: contentStart,
             width: width,
-            height: mainText.length > 0 ? mainTextFittingSize : -verticalSpacing,
+            height: bodyHeight,
         )
 
         var voteSnapshot: PollView.Snapshot?
@@ -418,6 +452,7 @@ extension NoteView.Snapshot {
         userHeaderText = userText
         mainTextRect = mainTextViewRect
         self.mainText = mainText
+        markdownBody = markdown?.body
         self.pollViewRect = pollViewRect
         attachmentsRect = attachmentRect
         renoteViewRect = renoteRect
@@ -444,6 +479,7 @@ extension NoteView.Snapshot {
         userHeaderText = .init()
         mainTextRect = .zero
         mainText = .init()
+        markdownBody = nil
         pollViewRect = .zero
         attachmentsRect = .zero
         renoteViewRect = .zero
