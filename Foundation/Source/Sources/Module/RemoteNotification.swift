@@ -21,6 +21,8 @@ public class RemoteNotification: Codable, Identifiable, Hashable, Equatable {
     public let userId: String?
     public let noteId: String?
     public let reaction: String?
+    /// Original note for a renote event. The tapped note remains the renote wrapper.
+    public let renotedNoteId: String?
 
     /// Supplemental content is only for the signed-in notification list, not system banners.
     public let details: Details?
@@ -45,6 +47,7 @@ public class RemoteNotification: Codable, Identifiable, Hashable, Equatable {
         userId: String? = nil,
         noteId: String? = nil,
         reaction: String? = nil,
+        renotedNoteId: String? = nil,
         details: Details? = nil,
     ) {
         self.notificationId = notificationId
@@ -54,6 +57,7 @@ public class RemoteNotification: Codable, Identifiable, Hashable, Equatable {
         self.userId = userId
         self.noteId = noteId
         self.reaction = reaction
+        self.renotedNoteId = renotedNoteId
         self.details = details
     }
 
@@ -65,13 +69,14 @@ public class RemoteNotification: Codable, Identifiable, Hashable, Equatable {
         hasher.combine(userId)
         hasher.combine(noteId)
         hasher.combine(reaction)
+        hasher.combine(renotedNoteId)
         hasher.combine(details)
     }
 
     public static func == (lhs: RemoteNotification, rhs: RemoteNotification) -> Bool {
         lhs.notificationId == rhs.notificationId && lhs.createdAt == rhs.createdAt && lhs.isRead == rhs.isRead
             && lhs.type == rhs.type && lhs.userId == rhs.userId && lhs.noteId == rhs.noteId
-            && lhs.reaction == rhs.reaction && lhs.details == rhs.details
+            && lhs.reaction == rhs.reaction && lhs.renotedNoteId == rhs.renotedNoteId && lhs.details == rhs.details
     }
 
     public var actorId: String? {

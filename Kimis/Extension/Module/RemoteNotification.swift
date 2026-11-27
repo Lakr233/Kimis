@@ -17,8 +17,9 @@ extension RemoteNotification.Kind {
         case .reply: UIImage(systemName: "arrowshape.turn.up.left.circle.fill")
         case .renote: UIImage(systemName: "arrowshape.turn.up.right.circle.fill")
         case .quote: UIImage(systemName: "quote.bubble")
-        case .reaction, .groupedReaction: UIImage(systemName: "heart")
-        case .groupedRenote: UIImage(systemName: "arrow.2.squarepath")
+        case .reaction: nil
+        case .groupedReaction: UIImage(systemName: "heart")
+        case .groupedRenote: Self.renote.tintIcon
         case .pollVote: UIImage(systemName: "checkmark.circle.fill")
         case .pollEnded: UIImage(systemName: "timeline.selection")
         case .receiveFollowRequest: UIImage(systemName: "person.crop.square")
@@ -53,17 +54,17 @@ extension RemoteNotification.Kind {
         case .followRequestAccepted: "Your follow request was accepted"
         case .groupInvited: "You are invited"
         case .app: "Application Message"
-        case .scheduledNotePosted: "Scheduled note published"
-        case .scheduledNotePostFailed: "Scheduled note failed to publish"
-        case .roleAssigned: "Role assigned"
-        case .chatRoomInvitationReceived: "Chat room invitation"
-        case .achievementEarned: "Achievement earned"
+        case .scheduledNotePosted: "Scheduled note has been posted"
+        case .scheduledNotePostFailed: "Failed to post scheduled note"
+        case .roleAssigned: "Role given"
+        case .chatRoomInvitationReceived: "You have been invited to a chat room"
+        case .achievementEarned: "Achievement unlocked"
         case .exportCompleted: "Export completed"
-        case .login: "New sign-in"
-        case .createToken: "Access token created"
+        case .login: "Someone logged in"
+        case .createToken: "An access token has been created"
         case .test: "Test notification"
-        case .groupedReaction: "New reactions"
-        case .groupedRenote: "New renotes"
+        case .groupedReaction: "Reactions to your note"
+        case .groupedRenote: "Renotes of your note"
         case .unknown: "Notification"
         }
     }
@@ -109,14 +110,44 @@ extension RemoteNotification {
         }
         return body
     }
+}
 
-    var supplementaryLines: [String] {
-        guard let details else { return [] }
-        var lines = [details.title, details.body].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        if let count = details.participantCount, count > 0 {
-            lines.append(count == 1 ? "1 person" : "\(count) people")
+extension RemoteNotification.ListRow {
+    var messageLines: [String] {
+        let kind = leading.type
+        let title = kind.title
+        let detail = leading.details?.body?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = detail.flatMap { $0.isEmpty ? nil : $0 }
+
+        if count > 1 {
+            // Keep the newest actor and action glyph in the same places as a single notice.
+            return [kind == .reaction ? "\(count) reactions to your note" : "\(count) renotes of your note"]
         }
-        return lines
+
+        switch kind {
+        case .app:
+            let header = leading.details?.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return [header.flatMap { $0.isEmpty ? nil : $0 } ?? title, body].compactMap { $0 }
+        case .exportCompleted:
+            // The wire value is an enum, not a user-facing label or a download URL.
+            let entities = [
+                "antenna": "antennas", "blocking": "blocked users", "clip": "clips", "customEmoji": "custom emojis",
+                "favorite": "favorites", "following": "following", "muting": "muted users", "note": "notes", "userList": "lists",
+            ]
+            return [body.flatMap { entities[$0] }.map { "Export of \($0) has been completed" } ?? title]
+        case .groupedReaction, .groupedRenote:
+            guard let count = leading.details?.participantCount, count > 0 else { return [title] }
+            if kind == .groupedReaction { return [count == 1 ? "1 user reacted" : "\(count) users reacted"] }
+            return [count == 1 ? "Renote from 1 user" : "Renote from \(count) users"]
+        case .test:
+            return [title, "Notifications look like this"]
+        case .createToken:
+            return [title, "If you did not create this, delete it in Manage access tokens."]
+        case .roleAssigned, .chatRoomInvitationReceived, .followRequestAccepted:
+            return [title, body].compactMap { $0 }
+        default:
+            // Never show raw achievement identifiers or unsupported metadata as user-facing labels.
+            return [title]
+        }
     }
 }

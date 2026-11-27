@@ -55,20 +55,7 @@ extension NotificationTableView: UITableViewDelegate, UITableViewDataSource {
     }
 
     var itemCount: Int {
-        notifications
-            .map(\.kind)
-            .count(where: { value in
-                switch value {
-                case .main: true
-//                case .note: return true
-//                case .reaction: return true
-//                case .follow: return true
-//                case .followRequest: return true
-//                case .followAccepted: return true
-//                case .vote: return true
-                default: false
-                }
-            })
+        notifications.reduce(0) { $0 + ($1.row?.count ?? 0) }
     }
 
     func tableView(_: UITableView, viewForFooterInSection _: Int) -> UIView? {

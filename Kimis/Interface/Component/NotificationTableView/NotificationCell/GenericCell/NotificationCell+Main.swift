@@ -185,20 +185,17 @@ extension NotificationCell.MainCell {
 
 extension NotificationCell.MainCell.Snapshot {
     struct RenderHint {
-        let notification: RemoteNotification
+        let row: RemoteNotification.ListRow
         weak var source: Source?
     }
 
-    convenience init(usingWidth width: CGFloat, rendering notification: RemoteNotification, source: Source?) {
+    convenience init(usingWidth width: CGFloat, rendering row: RemoteNotification.ListRow, source: Source?) {
         self.init()
-        render(usingWidth: width, rendering: notification, source: source)
+        render(usingWidth: width, rendering: row, source: source)
     }
 
-    func render(usingWidth width: CGFloat, rendering notification: RemoteNotification?, source: Source?) {
-        guard let notification else {
-            return
-        }
-        renderHint = RenderHint(notification: notification, source: source)
+    func render(usingWidth width: CGFloat, rendering row: RemoteNotification.ListRow, source: Source?) {
+        renderHint = RenderHint(row: row, source: source)
         render(usingWidth: width)
     }
 
@@ -212,7 +209,7 @@ extension NotificationCell.MainCell.Snapshot {
         }
 
         let source = hint.source
-        let notification = hint.notification
+        let notification = hint.row.leading
 
         let padding = IH.preferredPadding(usingWidth: width)
         let tintSize = CGSize(width: 24, height: 24)
@@ -231,7 +228,7 @@ extension NotificationCell.MainCell.Snapshot {
             return parser
         }()
 
-        let actionImage = notification.type.tintIcon
+        let actionImage = notification.type.tintIcon ?? UIImage(systemName: "heart")
         let actionImageRect = CGRect(
             x: padding,
             y: padding,
@@ -253,26 +250,45 @@ extension NotificationCell.MainCell.Snapshot {
                 blurHash: user.avatarBlurHash,
                 sensitive: false,
             )
-            titleText = textParser.compileUserHeader(with: user, lineBreak: true)
-            let titleWidth = contentWidth - avatarSize.width - horizontalSpacing
-            let titleHeight = titleText.measureHeight(usingWidth: titleWidth, lineLimit: NotificationCell.MainCell.titleLineLimit)
-            let headerHeight = max(avatarSize.height, titleHeight)
             avatarViewRect = CGRect(
                 x: contentAlignment,
-                y: padding + (headerHeight - avatarSize.height) / 2,
+                y: actionImageRect.minX,
                 width: avatarSize.width,
                 height: avatarSize.height,
             )
-            titleViewRect = CGRect(
-                x: avatarViewRect.maxX + horizontalSpacing,
-                y: padding + (headerHeight - titleHeight) / 2,
-                width: titleWidth,
-                height: titleHeight,
+            let titleWidth = contentWidth - avatarViewRect.width - horizontalSpacing
+
+            titleText = textParser.compileUserHeader(with: user, lineBreak: true)
+            let titleHeight = titleText.measureHeight(
+                usingWidth: titleWidth,
+                lineLimit: NotificationCell.MainCell.titleLineLimit,
             )
-            contentStart += headerHeight + verticalSpacing
+
+            if titleHeight > avatarViewRect.height {
+                titleViewRect = CGRect(
+                    x: avatarViewRect.maxX + horizontalSpacing,
+                    y: avatarViewRect.minY,
+                    width: titleWidth,
+                    height: titleHeight,
+                )
+                avatarViewRect = CGRect(
+                    x: avatarViewRect.minX,
+                    y: avatarViewRect.minY + (titleViewRect.height - avatarViewRect.height) / 2,
+                    width: avatarViewRect.size.width,
+                    height: avatarViewRect.size.height,
+                )
+            } else {
+                titleViewRect = CGRect(
+                    x: avatarViewRect.maxX + horizontalSpacing,
+                    y: avatarViewRect.midY - titleHeight / 2,
+                    width: titleWidth,
+                    height: titleHeight,
+                )
+            }
+            contentStart = max(avatarViewRect.maxY, titleViewRect.maxY) + verticalSpacing
         }
 
-        let plain = [notification.type.title] + notification.supplementaryLines
+        let plain = hint.row.messageLines
         let mainText = textParser.connect(strings: [
             NSMutableAttributedString(string: plain.joined(separator: "\n")),
             notification.notePreview(in: source, parser: textParser),

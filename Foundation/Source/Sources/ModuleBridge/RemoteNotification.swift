@@ -37,6 +37,7 @@ public extension RemoteNotification {
             userId: type.hasActor ? notification.userId ?? notification.user?.id : nil,
             noteId: type.hasNote ? notification.note?.id : nil,
             reaction: type == .reaction ? notification.reaction : nil,
+            renotedNoteId: type == .renote ? notification.note?.renoteId : nil,
             details: details,
         )
     }

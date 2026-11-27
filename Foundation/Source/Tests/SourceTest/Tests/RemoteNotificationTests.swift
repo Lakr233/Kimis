@@ -88,6 +88,63 @@ final class RemoteNotificationTests: XCTestCase {
         XCTAssertNil(rows[1].targetNoteId)
     }
 
+    func testListOnlyGroupsConsecutiveEntriesWithinFiveMinutesOfNewest() {
+        let raw = [
+            event("first", .reaction, note: "a", at: 1000),
+            event("at-boundary", .reaction, note: "a", at: 700),
+            event("out-of-window", .reaction, note: "a", at: 699),
+            event("other-note", .reaction, note: "b", at: 698),
+            event("back-to-a", .reaction, note: "a", at: 697),
+            event("separate-kind", .quote, note: "a", at: 696),
+            event("after-interruption", .reaction, note: "a", at: 695),
+            event("unknown-target", .reaction, at: 694),
+            event("also-unknown-target", .reaction, at: 693),
+            event("server-grouped", .groupedReaction, note: "a", at: 692),
+        ]
+        let rows = RemoteNotification.listRows(from: raw)
+        XCTAssertEqual(rows.map(\.count), [2, 1, 1, 1, 1, 1, 1, 1, 1])
+        XCTAssertEqual(rows.flatMap { [$0.leading] + $0.following }, raw)
+        XCTAssertEqual(rows.first?.leading.targetNoteId, "a")
+        XCTAssertEqual(rows.last?.leading.notificationId, raw.last?.notificationId)
+    }
+
+    func testGroupedReadStateUsesNewestAndDoesNotAlterMembers() throws {
+        let newest = event("new", .reaction, note: "a", at: 120)
+        let older = event("old", .reaction, note: "a", at: 60)
+        let row = try XCTUnwrap(RemoteNotification.listRows(from: [newest, older]).first)
+        XCTAssertFalse(row.isRead(beforeOrAt: Date(timeIntervalSince1970: 119)))
+        XCTAssertTrue(row.isRead(beforeOrAt: Date(timeIntervalSince1970: 120)))
+        XCTAssertEqual(row.following, [older])
+        XCTAssertEqual(RemoteNotification.listRows(from: [older, newest]).map(\.count), [1, 1])
+    }
+
+    func testRenotesGroupByOriginalButKeepNewestWrapperAction() throws {
+        let fields = #", "note":{"id":"new-wrapper", "createdAt":"2026-11-27T12:00:00.000Z", "userId":"author", "user":{"id":"author", "username":"author"}, "renoteId":"original"}"#
+        let lead = try convert("renote", fields: fields)
+        let time = lead.createdAt.timeIntervalSince1970
+        let older = event("old", .renote, note: "old-wrapper", at: time - 30)
+        let different = event("different", .renote, note: "different-wrapper", renoted: "another-original", at: time - 40)
+        let unknownA = event("unknown-a", .renote, note: "unknown-wrapper-a", at: time - 50)
+        let unknownB = event("unknown-b", .renote, note: "unknown-wrapper-b", at: time - 60)
+
+        let persisted = try JSONDecoder().decode(RemoteNotification.self, from: JSONEncoder().encode(lead))
+        XCTAssertEqual(persisted.renotedNoteId, "original")
+        XCTAssertEqual(persisted.targetNoteId, "new-wrapper")
+        let rows = RemoteNotification.listRows(from: [persisted, older, different, unknownA, unknownB]) {
+            $0 == "old-wrapper" ? "original" : nil
+        }
+        XCTAssertEqual(rows.map(\.count), [2, 1, 1, 1])
+        XCTAssertEqual(rows.first?.leading.targetNoteId, "new-wrapper")
+        XCTAssertEqual(rows.first?.following.first?.targetNoteId, "old-wrapper")
+    }
+
+    private func event(
+        _ id: String, _ kind: RemoteNotification.Kind, note: String? = nil, renoted: String? = nil, at time: TimeInterval,
+    ) -> RemoteNotification {
+        RemoteNotification(notificationId: id, createdAt: Date(timeIntervalSince1970: time), type: kind,
+                           userId: "user-\(id)", noteId: note, renotedNoteId: renoted)
+    }
+
     private func convert(_ kind: String, fields: String = "") throws -> RemoteNotification {
         let data = Data(#"{"id":"notification","createdAt":"2026-11-27T12:00:00.000Z","type":"\#(kind)"\#(fields)}"#.utf8)
         let notification = try JSONDecoder().decode(NMNotification.self, from: data)

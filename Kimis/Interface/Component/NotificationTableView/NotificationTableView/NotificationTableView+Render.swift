@@ -9,23 +9,24 @@ import UIKit
 
 extension NotificationTableView {
     func requestRenderUpdate(target: [RemoteNotification], readAllBefore: Date = Date(timeIntervalSince1970: 0), width: CGFloat, ticket: UUID) {
-        let build = Self.translate(notifications: target, readAllBefore: readAllBefore)
+        let build = Self.translate(notifications: target, readAllBefore: readAllBefore) { [weak source] wrapperId in
+            source?.notes.retain(wrapperId)?.renoteId
+        }
         build.forEach { $0.renderLayout(usingWidth: width, source: source) }
         withMainActor {
             self.requestReload(toTarget: build, ticket: ticket)
         }
     }
 
-    static func translate(notifications target: [RemoteNotification], readAllBefore: Date = Date(timeIntervalSince1970: 0)) -> [NotificationCell.Context] {
-        var build: [NotificationCell.Context] = [
-            .init(kind: .separator),
-        ]
-        for item in target {
-            guard let context = NotificationCell.Context(representing: item) else {
-                assertionFailure()
-                continue
-            }
-            if item.createdAt <= readAllBefore { context.read = true }
+    static func translate(
+        notifications target: [RemoteNotification],
+        readAllBefore: Date,
+        cachedRenoteTarget: (String) -> String? = { _ in nil },
+    ) -> [NotificationCell.Context] {
+        var build: [NotificationCell.Context] = [.init(kind: .separator)]
+        for row in RemoteNotification.listRows(from: target, cachedRenoteTarget: cachedRenoteTarget) {
+            let context = NotificationCell.Context(representing: row)
+            context.read = row.isRead(beforeOrAt: readAllBefore)
             build.append(context)
             build.append(.init(kind: .separator))
         }

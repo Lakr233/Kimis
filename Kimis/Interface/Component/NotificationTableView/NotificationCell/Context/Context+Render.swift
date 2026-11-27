@@ -14,10 +14,10 @@ extension NotificationCell.Context {
         let containerWidth = IH.containerWidth(usingWidth: width)
         switch kind {
         case .main:
-            if let notification {
+            if let row {
                 let snapshot = NotificationCell.MainCell.Snapshot(
                     usingWidth: containerWidth,
-                    rendering: notification,
+                    rendering: row,
                     source: source,
                 )
                 cellHeight = snapshot.height
