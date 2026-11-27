@@ -8,5 +8,7 @@
 import UIKit
 
 class LargeTimelineController: TimelineController, LLNavControllerAttachable {
+    override var extendsFeedToTopEdge: Bool { true }
+
     func collapsesRootNavigationBar() -> Bool { true }
 }

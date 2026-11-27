@@ -105,6 +105,8 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
     let titleLineHeight: CGFloat = 50
     private var rootHeaderCollapsed = false
+    private lazy var navigationTopBelowHeader = associatedNavigationController.view.topAnchor.constraint(equalTo: separator.bottomAnchor)
+    private lazy var navigationTopAtEdge = associatedNavigationController.view.topAnchor.constraint(equalTo: view.topAnchor)
     var padding = IH.preferredViewPadding()
 
     override func viewDidLoad() {
@@ -176,8 +178,8 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         associatedNavigationController.view.clipsToBounds = false
         associatedNavigationController.view.snp.makeConstraints { make in
             make.left.right.bottom.equalToSuperview()
-            make.top.equalTo(separator.snp.bottom)
         }
+        navigationTopBelowHeader.isActive = true
 
         dragableArea.snp.makeConstraints { make in
             make.left.equalTo(backButton.snp.right)
@@ -190,6 +192,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
+        updateNavigationTop()
 
         switch traitCollection.userInterfaceStyle {
         case .light: blurBackground.effect = UIBlurEffect(style: .regular)
@@ -225,11 +228,32 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         titleContainer.snp.updateConstraints { make in
             make.height.equalTo(collapsed ? 0 : titleLineHeight)
         }
+        updateNavigationTop()
         if animated, let coordinator = associatedNavigationController.transitionCoordinator,
            coordinator.animate(alongsideTransition: { [weak self] _ in self?.view.layoutIfNeeded() }, completion: nil) {
             return
         }
         view.layoutIfNeeded()
+    }
+
+    private func updateNavigationTop() {
+        // On Duo with side-mounted system bars, a hidden root header should not still consume the top safe area.
+        let extendsToTop: Bool
+        if #available(iOS 27.1, *) {
+            extendsToTop = rootHeaderCollapsed && traitCollection.userInterfaceIdiom == .phone
+                && traitCollection.verticalBarEdge != .unspecified
+        } else {
+            extendsToTop = false
+        }
+        guard navigationTopAtEdge.isActive != extendsToTop else { return }
+        if extendsToTop {
+            navigationTopBelowHeader.isActive = false
+            navigationTopAtEdge.isActive = true
+        } else {
+            navigationTopAtEdge.isActive = false
+            navigationTopBelowHeader.isActive = true
+        }
+        dragableArea.isUserInteractionEnabled = !extendsToTop
     }
 
     private let queue = DispatchQueue(label: "wiki.qaq.\(#file).updateAppearances")

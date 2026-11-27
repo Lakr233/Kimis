@@ -35,6 +35,8 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? Array(endpoints.reversed()) : endpoints
     }
 
+    var extendsFeedToTopEdge: Bool { false }
+
     init() {
         super.init(nibName: nil, bundle: nil)
         title = L10n.text("Timeline")
@@ -50,8 +52,13 @@ class TimelineController: ViewController, UIScrollViewDelegate {
 
         view.addSubview(pager)
         pager.snp.makeConstraints { make in
-            make.top.leading.trailing.equalTo(view.safeAreaLayoutGuide)
+            make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
             make.bottom.equalToSuperview()
+            if extendsFeedToTopEdge {
+                make.top.equalToSuperview()
+            } else {
+                make.top.equalTo(view.safeAreaLayoutGuide)
+            }
         }
 
         view.addSubview(tabHeader)
@@ -251,7 +258,8 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     }
 
     private var pageInsets: UIEdgeInsets {
-        UIEdgeInsets(top: tabHeader.bounds.height, left: 0, bottom: view.safeAreaInsets.bottom, right: 0)
+        // Leave room for the safe-area-pinned tabs at rest without clipping the scrolling feed there.
+        UIEdgeInsets(top: max(0, tabHeader.frame.maxY - pager.frame.minY), left: 0, bottom: view.safeAreaInsets.bottom, right: 0)
     }
 
     private func layoutPages() {
