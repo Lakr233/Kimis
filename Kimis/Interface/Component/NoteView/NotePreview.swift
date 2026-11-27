@@ -34,7 +34,7 @@ class NotePreview: UIView {
     let pinnedIcon = UIImageView()
     let avatarButton = UIButton()
     let userText = TextView(editable: false, selectable: false)
-    let mainText = TextView(editable: false, selectable: false)
+    let mainText = NoteBodyTextView(editable: false, selectable: false)
     let pollView = PollView()
     let attachments = NoteAttachmentView()
     let renotePreview = NotePreviewSimple()
@@ -369,7 +369,7 @@ extension NotePreview.Snapshot {
             height: userTextHeight,
         )
 
-        let mainText = textParser.compileNoteBody(withNote: note)
+        let mainText = textParser.compileNoteBody(withNote: note, inlineImageWidth: contentWidth)
         let mainTextHeight = mainText
             .measureHeight(usingWidth: contentWidth, lineLimit: NotePreview.mainTextLimit)
         let mainTextViewRect = CGRect(

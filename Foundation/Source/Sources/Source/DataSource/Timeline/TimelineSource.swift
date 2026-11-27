@@ -28,20 +28,44 @@ public class TimelineSource: ObservableObject {
     var patches: [Patch] = [] { didSet { updateAvailable.send(true) } }
     var patchOrderCounter: Int = orderCounterStart // 全局唯一自增 超过 Int.max 不如让程序崩溃
 
+    // Guarded by fetcherSenderLock. An empty/failed first fetch still requires an explicit retry.
+    var hasRequestedInitialUpdate = false
+
     @Published public internal(set) var updating: Bool = false
-    @Published public internal(set) var sourceEndpoint: Endpoint
+    public let endpoint: Endpoint
     public let updateAvailable = CurrentValueSubject<Bool, Never>(true)
 
     @PropertyStorage
     public var pointOfInterest: NoteID?
 
-    @PropertyStorage
-    var endpoint: Endpoint {
-        didSet {
-            sourceEndpoint = endpoint
-            requestUpdate(direction: .newer, reset: true)
+    // Main-thread-only session state shared between the compact and large timeline layouts.
+    public struct Viewport {
+        public struct Row {
+            public let noteId: NoteID
+            public let kind: String
+            public let occurrence: Int
+
+            public init(noteId: NoteID, kind: String, occurrence: Int) {
+                self.noteId = noteId
+                self.kind = kind
+                self.occurrence = occurrence
+            }
+        }
+
+        public let owner: UUID
+        public let row: Row?
+        public let offsetInRow: Double
+        public let offsetFromTop: Double
+
+        public init(owner: UUID, row: Row?, offsetInRow: Double, offsetFromTop: Double) {
+            self.owner = owner
+            self.row = row
+            self.offsetInRow = offsetInRow
+            self.offsetFromTop = offsetFromTop
         }
     }
+
+    public var viewport: Viewport?
 
     @PropertyStorage
     var requestIR: Set<NoteID>
@@ -52,15 +76,14 @@ public class TimelineSource: ObservableObject {
         case older
     }
 
-    init(context: Source) {
+    init(context: Source, endpoint: Endpoint, cache: Properties) {
         ctx = context
+        self.endpoint = endpoint
 
-        _requestIR = .init(key: .timelineIR, defaultValue: [], storage: context.properties)
-        _endpoint = .init(key: .timelineEndpoint, defaultValue: .home, storage: context.properties)
-        _pointOfInterest = .init(key: .focus, defaultValue: nil, storage: context.properties)
-        _sourceEndpoint = .init(wrappedValue: _endpoint.wrappedValue)
+        _requestIR = .init(key: endpoint.cacheKey, defaultValue: [], storage: cache)
+        _pointOfInterest = .init(key: endpoint.focusKey, defaultValue: nil, storage: cache)
 
-        // 初始化数据 保留至多 128 个 IR 用于构建
+        // Keep an upper bound on the number of cached requests resolved on initialization.
         var initialIR = _requestIR.wrappedValue
             .compactMap { context.notes.retain($0) }
             .sorted { $0.date > $1.date }
@@ -75,9 +98,10 @@ public class TimelineSource: ObservableObject {
         updateAvailable.send(true)
     }
 
-    public func activate(endpoint: Endpoint) {
-        print("[*] activating timeline endpoint \(endpoint)")
-        self.endpoint = endpoint
+    static func makeCacheStorage(in storeRoot: URL) -> Properties {
+        // Legacy timelineIR/focus have no endpoint provenance. Leave them alone, and keep
+        // the new keys out of properties.list so older versions can still decode that file.
+        Properties(storeLocation: storeRoot.appendingPathComponent("timeline.properties.list"))
     }
 
     func isNoteNodeMuted(_ node: NoteNode) -> Bool {
@@ -98,16 +122,11 @@ public class TimelineSource: ObservableObject {
     func deleteNote(noteId: String) {
         print("[*] begin delete operation \(noteId)")
         beginTransaction { order in
-            let newIR = self.requestIR.filter { $0 != noteId }
-            self.requestIR = newIR
             let currentDataSource = self.dataSource
-            self.patches.append(.init(
-                kind: .replace,
-                order: order,
-                nodes: currentDataSource.nodes.filter { node in
-                    !node.representedNotes().contains(noteId)
-                },
-            ))
+            let remainingNodes = currentDataSource.nodes.filter { !$0.representedNotes().contains(noteId) }
+            if self.requestIR.contains(noteId) { self.requestIR.remove(noteId) }
+            guard remainingNodes.count != currentDataSource.nodes.count else { return }
+            self.patches.append(.init(kind: .replace, order: order, nodes: remainingNodes))
         }
     }
 }

@@ -22,6 +22,8 @@ extension TextParser {
         case dollarAttribute = #"\$\[.+ .+\]"#
 
         case markdownAttachment = #"\[([^\]]*?)\]\(([^)]*?)\)"#
+        case markdownImage = #"!\[((?:\\[^\r\n]|[^\[\]\\\r\n])*)\]\([ \t]*(?:<([^<>\s\\]+)>|((?:[^\s()<>\\]|\([^\s()<>\\]*\))+))(?:[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'))?[ \t]*\)"#
+        case markdownImageCode = #"^[ \t]*`{3,}[^\r\n]*(?:\R[\s\S]*?(?:^[ \t]*`{3,}[ \t]*(?=\r?$)|\z)|\z)|(?<!`)(`+)(?!`)[^\r\n]*?(?<!`)\1(?!`)"#
         case markdownBold = #"\*\*(.+?)\*\*(?!\*)"#
         case markdownStrikethrough = #"\~\~(.+?)\~\~(?!\~)"#
         case markdownMonospaceInline = #"`.+?`"#

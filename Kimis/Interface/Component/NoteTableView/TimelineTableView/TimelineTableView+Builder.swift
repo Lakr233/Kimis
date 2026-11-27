@@ -11,14 +11,14 @@ import UIKit
 extension TimelineTableView {
     func preparePatchesIfNeededAndRenderUpdate() {
         assert(DispatchQueue.isCurrent(_dataBuildQueue))
-        guard let source else { return }
+        guard source != nil else { return }
 
         var original: PatchReuslt?
         var width: CGFloat = 0
 
         let item = DispatchWorkItem {
             original = self.patchResult
-            width = self.width
+            width = self.bounds.width
         }
         DispatchQueue.main.asyncAndWait(execute: item)
 
@@ -28,14 +28,14 @@ extension TimelineTableView {
         }
 
         if original?.order == Self.initialPatchOrder {
-            let upstream = source.timeline.obtainDataSource()
+            let upstream = timeline.obtainDataSource()
             let compile = PatchReuslt(
                 order: upstream.orderEqualAndBefore,
                 context: Self.translate(rawNodes: upstream.nodes),
             )
             reloadWithRenderOnly(source: compile, usingWidth: width)
         } else {
-            let patches = source.timeline.obtainPatches(after: rollingBuild.order)
+            let patches = timeline.obtainPatches(after: rollingBuild.order)
             print("[*] timeline table view fetched \(patches.count) patches")
             if patches.isEmpty {
                 reloadWithRenderOnly(source: rollingBuild, usingWidth: width)
@@ -95,6 +95,7 @@ extension TimelineTableView {
                 insertContentHeight: insertContentHeight,
                 resetToTop: resetToTop,
             )
+            self.didRender(usingWidth: width)
         }
         DispatchQueue.main.asyncAndWait(execute: item)
     }
@@ -114,6 +115,7 @@ extension TimelineTableView {
                     self.reloadData()
                 }
             }
+            self.didRender(usingWidth: width)
         }
         DispatchQueue.main.asyncAndWait(execute: item)
     }
@@ -128,10 +130,11 @@ extension TimelineTableView {
             let diff = targetResult.context.difference(from: self.patchResult.context)
             for change in diff {
                 switch change {
+                // Context has one permanent separator row before the patch rows.
                 case let .insert(offset, _, _):
-                    self.insertRows(at: [IndexPath(row: offset, section: 0)], with: .none)
+                    self.insertRows(at: [IndexPath(row: offset + 1, section: 0)], with: .none)
                 case let .remove(offset, _, _):
-                    self.deleteRows(at: [IndexPath(row: offset, section: 0)], with: .none)
+                    self.deleteRows(at: [IndexPath(row: offset + 1, section: 0)], with: .none)
                 }
             }
             self.patchResult = targetResult
@@ -151,6 +154,7 @@ extension TimelineTableView {
         let previousOffset = contentOffset
         let previousHeight = contentSize.height
 
+        let retainedViewport = resetToTop && !isActive ? viewportSnapshot() : nil
         var focus = previousOffset
 
         if resetToTop {
@@ -158,10 +162,7 @@ extension TimelineTableView {
             patchResult = targetResult
             reloadData()
             dataUpdateLock.unlock()
-            focus.y = 0
-            if let view = superview {
-                focus.y -= view.safeAreaInsets.top
-            }
+            focus.y = -adjustedContentInset.top
             guider?.setCountMax(0)
             guider?.dismiss()
         } else {
@@ -188,7 +189,9 @@ extension TimelineTableView {
             }
         }
 
-        if focus != previousOffset {
+        if let retainedViewport {
+            restoreViewport(retainedViewport)
+        } else if focus != previousOffset {
             print("[*] timeline table view move content offset \(previousOffset.y) -> \(focus.y)")
             setContentOffset(focus, animated: false)
         }

@@ -13,36 +13,42 @@ public extension TimelineSource {
     /// 在和本地的时间线缓存合并以后会用于展示
     /// 最后由 buildTimeline 组装成时间线的 UI 界面
     /// 一次只能有一个刷新请求在跑
-    func requestUpdate(direction: FetchDirection, reset: Bool = false) {
+    func requestUpdate(direction: FetchDirection) {
+        enqueueUpdate(direction: direction, onlyIfInitial: false)
+    }
+
+    func requestInitialUpdateIfNeeded() {
+        enqueueUpdate(direction: .newer, onlyIfInitial: true)
+    }
+
+    private func enqueueUpdate(direction: FetchDirection, onlyIfInitial: Bool) {
         guard !Thread.isMainThread else {
-            DispatchQueue.global().async { self.requestUpdate(direction: direction) }
+            DispatchQueue.global().async { self.enqueueUpdate(direction: direction, onlyIfInitial: onlyIfInitial) }
             return
         }
 
         fetcherSenderLock.lock()
+        defer { fetcherSenderLock.unlock() }
+        guard ctx?.availableTimelineEndpoints.contains(endpoint) == true,
+              !onlyIfInitial || !hasRequestedInitialUpdate else { return }
         fetcherQueue.cancelAllOperations()
         fetcherQueue.waitUntilAllOperationsAreFinished()
-        if reset { beginTransaction { order in
-            self.requestIR = []
-            self.dataSource = .init(orderEqualAndBefore: order, nodes: [])
-            self.patches.append(.init(kind: .replace, order: order, nodes: []))
-        } }
         guard let base = collectExistsDataset() else { return }
+        if direction == .newer { hasRequestedInitialUpdate = true }
         let fetcher = Fetcher(base: base, timelineSource: self, direction: direction)
         fetcherQueue.addOperation(fetcher)
-        fetcherSenderLock.unlock()
     }
 
     internal func collectExistsDataset() -> ExistedDataSet? {
         guard let ctx else { return nil }
-        let ans = ExistedDataSet(
+        let (IR, nodes) = transactionQueue.sync { (requestIR, dataSource.nodes) }
+        return ExistedDataSet(
             ctx: ctx,
             endpoint: endpoint.rawValue,
-            IR: requestIR,
-            notes: Set<NoteID>(dataSource.nodes.flatMap { $0.representedNotes() }),
-            anchor: .init(dataset: requestIR, ctx: ctx),
+            IR: IR,
+            notes: Set<NoteID>(nodes.flatMap { $0.representedNotes() }),
+            anchor: .init(dataset: IR, ctx: ctx),
         )
-        return ans
     }
 }
 
@@ -62,10 +68,11 @@ extension TimelineSource {
 
         override func main() {
             usleep(20000)
-            if isCancelled { return }
-            timelineSource?.updating = true
+            guard !isCancelled, let timelineSource,
+                  base.ctx.availableTimelineEndpoints.contains(timelineSource.endpoint) else { return }
+            timelineSource.updating = true
+            defer { timelineSource.updating = false }
             workItemRequestUpdate()
-            timelineSource?.updating = false
         }
 
         deinit { print("[*] TimelineSource.Fetcher calling deinit") }

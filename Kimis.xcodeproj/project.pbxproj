@@ -20,7 +20,6 @@
 		50F922B82E8AD95200D1E2C1 /* ChidoriMenu in Frameworks */ = {isa = PBXBuildFile; productRef = 50F922B72E8AD95200D1E2C1 /* ChidoriMenu */; };
 		F53594A5EE654E2D2AE8B776 /* LookInsideServer in Frameworks */ = {isa = PBXBuildFile; productRef = 3BB89EA3C6192F7FC865CAF5 /* LookInsideServer */; };
 		FB1200000000000000000100 /* Litext in Frameworks */ = {isa = PBXBuildFile; productRef = FB1200000000000000000102 /* Litext */; };
-		FB1200000000000000000200 /* MarkdownView in Frameworks */ = {isa = PBXBuildFile; productRef = FB1200000000000000000202 /* MarkdownView */; };
 		FB1200000000000000000300 /* ListViewKit in Frameworks */ = {isa = PBXBuildFile; productRef = FB1200000000000000000302 /* ListViewKit */; };
 /* End PBXBuildFile section */
 
@@ -69,7 +68,6 @@
 				50BED22029277EC200C9D7E2 /* SDWebImage in Frameworks */,
 				5066F6962E8BD63300857C1E /* GlyphixTextFx in Frameworks */,
 				FB1200000000000000000300 /* ListViewKit in Frameworks */,
-				FB1200000000000000000200 /* MarkdownView in Frameworks */,
 				FB1200000000000000000100 /* Litext in Frameworks */,
 				50BED2262927802700C9D7E2 /* SPIndicator in Frameworks */,
 				50BED21D29277E6500C9D7E2 /* SwifterSwift in Frameworks */,
@@ -137,7 +135,6 @@
 				50F922B72E8AD95200D1E2C1 /* ChidoriMenu */,
 				5066F6952E8BD63300857C1E /* GlyphixTextFx */,
 				FB1200000000000000000302 /* ListViewKit */,
-				FB1200000000000000000202 /* MarkdownView */,
 				FB1200000000000000000102 /* Litext */,
 				3BB89EA3C6192F7FC865CAF5 /* LookInsideServer */,
 			);
@@ -183,7 +180,6 @@
 				50F922B62E8AD95200D1E2C1 /* XCRemoteSwiftPackageReference "ChidoriMenu" */,
 				5066F6942E8BD63300857C1E /* XCRemoteSwiftPackageReference "GlyphixTextFx" */,
 				FB1200000000000000000301 /* XCRemoteSwiftPackageReference "ListViewKit" */,
-				FB1200000000000000000201 /* XCRemoteSwiftPackageReference "MarkdownView" */,
 				FB1200000000000000000101 /* XCRemoteSwiftPackageReference "Litext" */,
 				75BCFF91A92E6145C346C5FC /* XCRemoteSwiftPackageReference "LookInside-Release" */,
 			);
@@ -611,14 +607,6 @@
 				version = 3.6.7;
 			};
 		};
-		FB1200000000000000000201 /* XCRemoteSwiftPackageReference "MarkdownView" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/Lakr233/MarkdownView";
-			requirement = {
-				kind = exactVersion;
-				version = 4.8.5;
-			};
-		};
 		FB1200000000000000000301 /* XCRemoteSwiftPackageReference "ListViewKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/Lakr233/ListViewKit";
@@ -693,11 +681,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = FB1200000000000000000101 /* XCRemoteSwiftPackageReference "Litext" */;
 			productName = Litext;
-		};
-		FB1200000000000000000202 /* MarkdownView */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = FB1200000000000000000201 /* XCRemoteSwiftPackageReference "MarkdownView" */;
-			productName = MarkdownView;
 		};
 		FB1200000000000000000302 /* ListViewKit */ = {
 			isa = XCSwiftPackageProductDependency;

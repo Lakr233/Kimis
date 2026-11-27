@@ -62,7 +62,22 @@ public class Source: ObservableObject, Identifiable, Equatable {
     @PropertyStorage
     public var emojis: [String: Emoji] // without ::, eg: ytm_smile
 
-    public var timeline: TimelineSource!
+    @PropertyStorage
+    private var preferredTimelineEndpoint: TimelineSource.Endpoint
+    private(set) var timelines: [TimelineSource.Endpoint: TimelineSource] = [:]
+
+    public var availableTimelineEndpoints: [TimelineSource.Endpoint] {
+        TimelineSource.Endpoint.available(using: instanceProfile.features)
+    }
+
+    public var timelineEndpoint: TimelineSource.Endpoint {
+        let available = availableTimelineEndpoints
+        let preferred = preferredTimelineEndpoint
+        // Home is always available for an authenticated account.
+        return available.contains(preferred) ? preferred : (available.first ?? .home)
+    }
+
+    public var timeline: TimelineSource { timeline(for: timelineEndpoint) }
     public var trending: TrendingSource!
     public var bookmark: BookmarkSource!
     public var notifications: NotificationSource!
@@ -117,13 +132,18 @@ public class Source: ObservableObject, Identifiable, Equatable {
         _userProfile = .init(key: .userProfile, defaultValue: .init(), storage: properties, notify: nil)
         _instanceProfile = .init(key: .instanceProfile, defaultValue: .init(), storage: properties, notify: nil)
         _emojis = .init(key: .instanceEmoji, defaultValue: .init(), storage: properties, notify: nil)
+        let timelineCache = TimelineSource.makeCacheStorage(in: storage)
+        let legacySelection = properties.readProperty(fromKey: .timelineEndpoint, defaultValue: TimelineSource.Endpoint.home)
+        _preferredTimelineEndpoint = .init(key: .timelineEndpoint, defaultValue: legacySelection, storage: timelineCache)
 
         _user = .init(wrappedValue: _userProfile.wrappedValue)
         _instance = .init(wrappedValue: _instanceProfile.wrappedValue)
 
         spider = .init(notes: notes, users: users, defaultHost: receipt.host)
 
-        timeline = .init(context: self)
+        timelines = Dictionary(uniqueKeysWithValues: TimelineSource.Endpoint.allCases.map {
+            ($0, TimelineSource(context: self, endpoint: $0, cache: timelineCache))
+        })
         trending = .init(context: self)
         bookmark = .init(context: self)
         notifications = .init(context: self)
@@ -143,10 +163,20 @@ public class Source: ObservableObject, Identifiable, Equatable {
             self.populateInstanceInfo()
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-            self.timeline.requestUpdate(direction: .newer)
+            self.timeline.requestInitialUpdateIfNeeded()
             self.bookmark.reloadBookmark()
             self.notifications.fetchNotification(direction: .new)
         }
+    }
+
+    public func timeline(for endpoint: TimelineSource.Endpoint) -> TimelineSource {
+        timelines[endpoint]!
+    }
+
+    public func selectTimeline(_ endpoint: TimelineSource.Endpoint) {
+        guard availableTimelineEndpoints.contains(endpoint) else { return }
+        if preferredTimelineEndpoint != endpoint { preferredTimelineEndpoint = endpoint }
+        timeline(for: endpoint).requestInitialUpdateIfNeeded()
     }
 
     public static func == (lhs: Source, rhs: Source) -> Bool {

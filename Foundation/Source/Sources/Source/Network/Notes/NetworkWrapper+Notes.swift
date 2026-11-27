@@ -87,7 +87,9 @@ public extension Source.NetworkWrapper {
         guard let ctx else { return }
         ctx.network.requestForNoteDelete(with: noteId)
         ctx.notes.delete(noteId)
-        ctx.timeline.deleteNote(noteId: noteId)
+        for timeline in ctx.timelines.values {
+            timeline.deleteNote(noteId: noteId)
+        }
     }
 
     @discardableResult

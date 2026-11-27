@@ -89,6 +89,9 @@ public class Properties {
         case timelineEndpoint
         case timelineNode
         case timelineIR
+        // Endpoint-specific keys are only written to timeline.properties.list.
+        case timelineHomeIR, timelineLocalIR, timelineHybridIR, timelineGlobalIR
+        case timelineHomeFocus, timelineLocalFocus, timelineHybridFocus, timelineGlobalFocus
 
         case bookmark
 

@@ -89,6 +89,10 @@ class TabBarController: UITabBarController {
             else {
                 return
             }
+            if let timeline = controller as? TimelineController {
+                timeline.scrollSelectedFeedToTop()
+                return
+            }
             // there is a bug, hiding stuff under the navigation title
             if let scrollView = controller.view as? UIScrollView {
                 scrollView.setContentOffset(.init(x: 0, y: -topBarHeight - 50), animated: true)

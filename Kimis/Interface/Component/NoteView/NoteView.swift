@@ -25,7 +25,7 @@ class NoteView: UIView {
     let tintIconBackground = UIView()
     let avatarButton = UIButton()
     let userHeaderText = TextView(editable: false, selectable: true)
-    let mainText = TextView(editable: false, selectable: true)
+    let mainText = NoteBodyTextView(editable: false, selectable: true)
     let pollView = PollView()
     let attachments = NoteAttachmentView()
     let renotePreview = NotePreviewSimple()
@@ -305,7 +305,7 @@ extension NoteView.Snapshot {
 
         textParser.options.fontSizeOffset += 2
 
-        let mainText = textParser.compileNoteBody(withNote: note)
+        let mainText = textParser.compileNoteBody(withNote: note, inlineImageWidth: width)
         let mainTextFittingSize = mainText.measureHeight(usingWidth: width)
         let mainTextViewRect = CGRect(
             x: 0,

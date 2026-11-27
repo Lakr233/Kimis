@@ -9,23 +9,30 @@ import Foundation
 import UIKit
 
 extension TextParser {
-    func compileNoteBody(withNote note: Note?, removeDuplicatedNewLines: Bool = false) -> NSMutableAttributedString {
+    func compileNoteBody(
+        withNote note: Note?,
+        removeDuplicatedNewLines: Bool = false,
+        inlineImageWidth: CGFloat? = nil,
+    ) -> NSMutableAttributedString {
         guard let note else { return .init(string: "") }
         guard let user = source?.users.retain(note.userId) else { return .init(string: "") }
 
-        var texts = [String]()
-        if let cw = note.contentWarning {
-            texts.append("\(cw)")
-        }
         var content = note.text
         content = content.replacingOccurrences(of: "\u{034F}", with: "")
         while removeDuplicatedNewLines, content.contains("\n\n") {
             content = content.replacingOccurrences(of: "\n\n", with: "\n")
         }
-        texts.append(content)
-
-        let text = texts.joined(separator: "\n")
-        let ans = NSMutableAttributedString(string: text)
+        let body = NSMutableAttributedString(string: content)
+        if let inlineImageWidth {
+            replaceMarkdownImages(
+                in: body,
+                usingWidth: inlineImageWidth,
+                requiresReveal: note.contentWarning != nil || note.attachments.contains(where: \.isSensitive),
+            )
+        }
+        // The warning still uses the regular MFM renderer; only the actual body can embed images.
+        let ans = NSMutableAttributedString(string: note.contentWarning.map { $0 + "\n" } ?? "")
+        ans.append(body)
 
         if options.compactPreview {
             enumeratedModifyingWithRegex(withinString: ans, matching: .repliesMentionPrefix) { string in
@@ -36,7 +43,9 @@ extension TextParser {
             }
         }
 
-        return finalize(ans, defaultHost: user.host)
+        _ = finalize(ans, defaultHost: user.host)
+        if inlineImageWidth != nil { placeMarkdownImagesOnOwnLines(in: ans) }
+        return ans
     }
 
     func compileRenoteHint(withRenote note: Note?) -> NSMutableAttributedString {

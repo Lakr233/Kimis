@@ -115,8 +115,9 @@ final class Account {
         guard let source else { return }
         print("[*] Account request status update...")
         DispatchQueue.global().async {
-            if !source.timeline.updating {
-                source.timeline.requestUpdate(direction: .newer)
+            let timeline = source.timeline
+            if !timeline.updating {
+                timeline.requestUpdate(direction: .newer)
             }
             if !source.notifications.updating {
                 source.notifications.fetchNotification(direction: .new)
