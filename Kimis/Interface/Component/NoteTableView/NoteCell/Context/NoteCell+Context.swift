@@ -25,6 +25,20 @@ extension NoteCell {
         var disableOperationStrip: Bool = false
         var disablePreviewReason: Bool = false
 
+        // Populated only by the timeline's node-to-row projection.
+        enum TimelineID: Hashable {
+            case note(TimelineSource.Viewport.Row)
+            case separator(UUID)
+        }
+
+        var timelineID: TimelineID?
+
+        struct TimelineRevision: Equatable {
+            let snapshotHash: Int?
+            let connectors: Set<ConnectorDirection>
+        }
+
+        var timelineRevision: TimelineRevision?
         var cellHeight: CGFloat = 0
 
         var snapshot: (any AnySnapshot)?

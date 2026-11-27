@@ -239,7 +239,6 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         // Both scroll views decide direction independently at recognition time.
         // A vertical drag must not wait for its enclosing horizontal pager to fail.
         page.table.shouldYieldPanToPager = { [weak pager] pan in pager?.acceptsHorizontalPan(pan) == true }
-        page.table.prioritizePager(pager.panGestureRecognizer)
         if let backGesture = navigationController?.interactivePopGestureRecognizer {
             page.table.scrollView.panGestureRecognizer.require(toFail: backGesture)
         }
@@ -466,6 +465,15 @@ private final class TimelinePager: UIScrollView {
             return super.gestureRecognizerShouldBegin(gestureRecognizer)
         }
         return acceptsHorizontalPan(panGestureRecognizer) && super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+
+    @objc func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        // Only pair the pager with the ListViewKit surface. The pager's own
+        // shouldBegin direction check rejects vertical starts; galleries and
+        // UIKit's navigation pop keep their existing arbitration.
+        guard gestureRecognizer === panGestureRecognizer,
+              let feed = other.view?.superview as? TimelineFeedView, feed.usesList else { return false }
+        return other === feed.scrollView.panGestureRecognizer
     }
 
     func acceptsHorizontalPan(_ pan: UIPanGestureRecognizer) -> Bool {

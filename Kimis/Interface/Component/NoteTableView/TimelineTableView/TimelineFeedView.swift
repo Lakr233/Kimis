@@ -35,12 +35,6 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         didSet { legacyTable?.shouldYieldPanToPager = shouldYieldPanToPager }
     }
 
-    func prioritizePager(_ pager: UIPanGestureRecognizer) {
-        // ListView is final; the pager direction gate rejects vertical pans.
-        // Do not change the existing table recognizer relationship.
-        list?.scrollView.panGestureRecognizer.require(toFail: pager)
-    }
-
     let _dataBuildQueue = DispatchQueue(label: "wiki.qaq.note.table.builder")
     let timeline: TimelineSource
     let pullToRefresh = UIRefreshControl()
@@ -52,6 +46,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     private var isFetchProgressVisible = false
     @Published private(set) var defersPagerUpdates = false
     private var needsRenderAfterPaging = false
+    private var prependSettlementTimer: Timer?
 
     struct PatchResult: Equatable {
         let order: Int
@@ -74,7 +69,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         self.timeline = timeline
         // Keep the existing backend as the default until pager/anchor parity is verified.
         #if DEBUG
-            let useList = ProcessInfo.processInfo.arguments.contains("-TimelineListViewKit")
+            let useList = ProcessInfo.processInfo.environment["KIMIS_LISTVIEWKIT"] == "1" || ProcessInfo.processInfo.arguments.contains("-TimelineListViewKit")
         #else
             let useList = false
         #endif
@@ -113,8 +108,13 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    deinit { prependSettlementTimer?.invalidate() }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         scrollLocation = scrollView.contentOffset
+        // Drive the header from the actual UIKit scroll frame, including on Duo.
+        // Pagination and viewport persistence stay deferred outside this callback.
+        if isActive, window != nil, !defersPagerUpdates { onViewportScroll?(scrollView) }
     }
 
     override func layoutSubviews() {
@@ -144,6 +144,9 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     func setPagerUpdatesDeferred(_ deferred: Bool) {
         guard defersPagerUpdates != deferred else { return }
         defersPagerUpdates = deferred
+        // Both recognizers can begin without a failure dependency. If the
+        // pager accepts a horizontal start, stop the simultaneous list pan.
+        list?.scrollView.panGestureRecognizer.isEnabled = !deferred
         if !deferred { list?.setUpdating(isFetchProgressVisible) }
         if !deferred, needsRenderAfterPaging {
             needsRenderAfterPaging = false
@@ -157,10 +160,29 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         return false
     }
 
+    func canApplyPrepend() -> Bool {
+        guard canApplyPagerUpdate() else { return false }
+        guard list?.readerOwnsOffset == true else { return true }
+        // Keep the patch uncommitted; replay from the last order after vertical
+        // ownership ends. A touch can interrupt deceleration without a delegate callback.
+        if prependSettlementTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] timer in
+                guard let self else { timer.invalidate(); return }
+                guard list?.readerOwnsOffset != true else { return }
+                timer.invalidate()
+                prependSettlementTimer = nil
+                if canApplyPagerUpdate() { refreshCaller.send(true) }
+            }
+            prependSettlementTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        return false
+    }
+
     func didScrollVertically() {
         guard isActive, window != nil else { return }
         if scrollView.isDragging || scrollView.isDecelerating { pendingViewport = nil }
-        onViewportScroll?(scrollView)
+        if !usesList { onViewportScroll?(scrollView) }
         guard scrollView.isDragging || scrollView.isDecelerating, !timeline.updating, !patchResult.context.isEmpty,
               scrollView.contentOffset.y >= -scrollView.adjustedContentInset.top else { return }
         if scrollView.isDragging, scrollView.panGestureRecognizer.velocity(in: scrollView).y > 0 { return }
@@ -191,6 +213,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         }
         let anchor = row.flatMap { index -> TimelineSource.Viewport.Row? in
             guard index > 0, let item = rows[safe: index], let noteId = item.noteId else { return nil }
+            if case let .note(anchor) = item.timelineID { return anchor }
             let occurrence = patchResult.context.prefix(index - 1).reduce(into: 0) { count, preceding in
                 if preceding.noteId == noteId, preceding.kind == item.kind { count += 1 }
             }
@@ -233,6 +256,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         return .init(order: result.order, context: result.context.map { item in
             let copy = NoteCell.Context(kind: item.kind, noteId: item.noteId, connectors: item.connectors)
             copy.source = item.source
+            copy.timelineID = item.timelineID
             copy.disablePaddingAfter = item.disablePaddingAfter
             copy.disableRenoteOptomization = item.disableRenoteOptomization
             copy.disableOperationStrip = item.disableOperationStrip
@@ -284,22 +308,22 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
 
     func restoreViewport(_ viewport: TimelineSource.Viewport) {
         var offset = CGFloat(viewport.offsetFromTop)
-        if let anchor = viewport.row {
-            var occurrence = 0
-            for (index, item) in patchResult.context.enumerated() where item.noteId == anchor.noteId && item.kind.rawValue == anchor.kind {
-                if occurrence == anchor.occurrence {
-                    list?.settleRow(at: index + 1)
-                    let row = rowRect(at: index + 1)
-                    offset = row.minY + min(CGFloat(viewport.offsetInRow), row.height)
-                    break
-                }
-                occurrence += 1
-            }
+        if let anchor = viewport.row, let index = index(for: anchor) {
+            list?.settleRow(at: index + 1)
+            let row = rowRect(at: index + 1)
+            offset = row.minY + min(CGFloat(viewport.offsetInRow), row.height)
         }
         let top = -scrollView.adjustedContentInset.top
         let bottom = max(top, scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - bounds.height)
         let target = CGPoint(x: 0, y: min(max(top, offset + top), bottom))
         if scrollView.contentOffset != target { scrollView.setContentOffset(target, animated: false) }
         if isActive { rememberViewport() }
+    }
+
+    private func index(for anchor: TimelineSource.Viewport.Row) -> Int? {
+        anchor.index(in: patchResult.context.map {
+            guard case let .note(row) = $0.timelineID else { return nil }
+            return row
+        })
     }
 }

@@ -54,15 +54,42 @@ public class TimelineSource: ObservableObject {
 
     // Main-thread-only session state shared between the compact and large timeline layouts.
     public struct Viewport {
-        public struct Row {
+        public struct Row: Hashable {
             public let noteId: NoteID
             public let kind: String
             public let occurrence: Int
+            public let nodeId: NoteID?
+            public let nodePresentationID: UUID?
 
-            public init(noteId: NoteID, kind: String, occurrence: Int) {
+            public init(noteId: NoteID, kind: String, occurrence: Int, nodeId: NoteID? = nil, nodePresentationID: UUID? = nil) {
                 self.noteId = noteId
                 self.kind = kind
                 self.occurrence = occurrence
+                self.nodeId = nodeId
+                self.nodePresentationID = nodePresentationID
+            }
+
+            public func index(in rows: [Row?]) -> Int? {
+                if let nodeId {
+                    if let index = rows.firstIndex(of: self) { return index }
+                    // A replacement may recreate nodes. Never pick an arbitrary duplicate.
+                    var match: Int?
+                    for (index, candidate) in rows.enumerated() {
+                        guard let candidate, candidate.nodeId == nodeId, candidate.noteId == noteId,
+                              candidate.kind == kind, candidate.occurrence == occurrence else { continue }
+                        guard match == nil else { return nil }
+                        match = index
+                    }
+                    return match
+                }
+                // Older anchors used a feed-wide occurrence instead of a node-local identity.
+                guard occurrence >= 0 else { return nil }
+                var remaining = occurrence
+                for (index, candidate) in rows.enumerated() where candidate?.noteId == noteId && candidate?.kind == kind {
+                    if remaining == 0 { return index }
+                    remaining -= 1
+                }
+                return nil
             }
         }
 

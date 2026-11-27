@@ -4,6 +4,33 @@ import Storage
 import XCTest
 
 final class TimelineSourceTests: XCTestCase {
+    private typealias Row = TimelineSource.Viewport.Row
+
+    func testViewportKeepsDuplicateReplyInItsOriginalNodeAfterPrepend() {
+        let original = Row(noteId: "reply", kind: "reply", occurrence: 0, nodeId: "root", nodePresentationID: UUID())
+        let prepended = Row(noteId: "reply", kind: "reply", occurrence: 0, nodeId: "root", nodePresentationID: UUID())
+        XCTAssertEqual(original.index(in: [original]), 0)
+        XCTAssertEqual(original.index(in: [prepended, nil, original]), 2)
+    }
+
+    func testViewportRecoversRebuiltNodeOnlyWhenMatchIsUnique() {
+        let original = Row(noteId: "reply", kind: "reply", occurrence: 1, nodeId: "root", nodePresentationID: UUID())
+        let rebuiltID = UUID()
+        let first = Row(noteId: "reply", kind: "reply", occurrence: 0, nodeId: "root", nodePresentationID: rebuiltID)
+        let rebuilt = Row(noteId: "reply", kind: "reply", occurrence: 1, nodeId: "root", nodePresentationID: rebuiltID)
+        let duplicate = Row(noteId: "reply", kind: "reply", occurrence: 1, nodeId: "root", nodePresentationID: UUID())
+        XCTAssertEqual(original.index(in: [first, nil, rebuilt]), 2)
+        XCTAssertNil(original.index(in: [first, nil, rebuilt, duplicate]))
+        XCTAssertNil(original.index(in: [first]))
+    }
+
+    func testLegacyViewportUsesFeedWideOccurrenceAcrossNodes() {
+        let first = Row(noteId: "reply", kind: "reply", occurrence: 0, nodeId: "first", nodePresentationID: UUID())
+        let second = Row(noteId: "reply", kind: "reply", occurrence: 0, nodeId: "second", nodePresentationID: UUID())
+        let legacy = Row(noteId: "reply", kind: "reply", occurrence: 1)
+        XCTAssertEqual(legacy.index(in: [first, nil, second]), 2)
+    }
+
     func testTimelineAvailabilityHonorsExplicitServerFlagsInTabOrder() {
         typealias Endpoint = TimelineSource.Endpoint
         XCTAssertEqual(Endpoint.available(using: [:]), [.home, .local, .hybrid, .global])

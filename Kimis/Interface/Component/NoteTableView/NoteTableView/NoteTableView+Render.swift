@@ -16,10 +16,16 @@ private extension Array {
 }
 
 extension NoteCell.Context {
-    static func renderLayouts(for target: [NoteCell.Context], width: CGFloat) {
+    static func renderLayouts(for target: [NoteCell.Context], width: CGFloat, capturingTimelineRevision: Bool = false) {
+        func renderRow(_ context: NoteCell.Context) {
+            context.renderLayout(usingWidth: width)
+            if capturingTimelineRevision {
+                context.timelineRevision = .init(snapshotHash: context.snapshot?.hashValue, connectors: context.connectors)
+            }
+        }
         let cores = ProcessInfo.processInfo.processorCount
         if target.count < cores * 5 {
-            target.forEach { $0.renderLayout(usingWidth: width) }
+            target.forEach(renderRow)
         } else {
             let each = Int(target.count / cores)
             let jobs = target.splitInSubArrays(into: each)
@@ -29,7 +35,7 @@ extension NoteCell.Context {
                 group.enter()
                 let thread = Thread {
                     defer { group.leave() }
-                    item.forEach { $0.renderLayout(usingWidth: width) }
+                    item.forEach(renderRow)
                 }
                 thread.qualityOfService = Thread.current.qualityOfService
                 thread.start()

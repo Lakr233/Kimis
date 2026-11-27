@@ -7,124 +7,115 @@ import UIKit
 @MainActor
 final class TimelineListSurface {
     struct Row: Identifiable, Hashable {
-        struct Key: Hashable {
-            let noteID: NoteID?
-            let kind: NoteCell.CellKind
-        }
-
         enum ID: Hashable {
             case leadingSeparator
-            case note(Key, occurrence: Int)
-            case separator(after: Key, occurrence: Int)
+            case node(NoteCell.Context.TimelineID)
             case footer
         }
 
         let id: ID
-        let context: NoteCell.Context?
+        // Match ListViewKit 4.5's geometry normalization. A content-only
+        // change, or a subpixel change to the same height, is not a layout diff.
         let height: CGFloat
-        let snapshotID: UUID?
-        let connectors: Set<NoteCell.Context.ConnectorDirection>
-        let noteCount: Int
-        let updating: Bool
 
-        @MainActor
-        init(id: ID, context: NoteCell.Context) {
+        init(id: ID, height: CGFloat) {
             self.id = id
-            self.context = context
-            height = context.cellHeight
-            snapshotID = context.snapshot?.id
-            connectors = context.connectors
-            noteCount = 0
-            updating = false
+            self.height = height.isFinite ? ceil(max(0, height)) : 0
         }
-
-        @MainActor
-        init(noteCount: Int, updating: Bool) {
-            id = .footer
-            context = nil
-            height = (noteCount > 0 ? FooterCountView.footerHeight : 0) + 100
-            snapshotID = nil
-            connectors = []
-            self.noteCount = noteCount
-            self.updating = updating
-        }
-
-        static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.id == rhs.id && lhs.height == rhs.height && lhs.snapshotID == rhs.snapshotID
-                && lhs.connectors == rhs.connectors && lhs.noteCount == rhs.noteCount && lhs.updating == rhs.updating
-        }
-
-        func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
 
+    private static let emptyFooterHeight: CGFloat = 100
+    private static let contentFooterHeight = FooterCountView.footerHeight + emptyFooterHeight
     private let list = ListView<Row>()
     var scrollView: UIScrollView { list }
     var onSelect: ((NoteID) -> Void)?
-    var visibleRows: [Int] { list.indicesForVisibleRows.filter { list.content[$0].context != nil } }
+    var visibleRows: [Int] { list.indicesForVisibleRows.filter { list.content[$0].id != .footer } }
     var readerOwnsOffset: Bool { list.isScrollOffsetOwnedByUser }
+    private var contextsByID: [Row.ID: NoteCell.Context] = [:]
+    private var noteCount = 0
     private var updating = false
 
     init() {
         list.backgroundColor = .clear
         list.rows {
-            ListRow(NoteRow.self)
-                .when { $0.context?.kind == .separator }
-                .estimatedHeight(1)
-                .height { row, _ in row.height }
-                .configure { row, item, _ in
-                    if let context = item.context { row.load(context, onSelect: nil) }
-                }
-            ListRow(NoteRow.self)
-                .when { $0.context != nil }
-                .estimatedHeight(140)
-                .height { row, _ in row.height }
-                .configure { [weak self] row, item, _ in
-                    guard let context = item.context else { return }
-                    row.load(context) { [weak self] in self?.onSelect?($0) }
-                }
-            ListRow(FooterRow.self)
-                .estimatedHeight(FooterCountView.footerHeight + 100)
-                .height { row, _ in row.height }
-                .configure { row, item, _ in row.load(count: item.noteCount, updating: item.updating) }
+            // 4.5 only accepts a constant estimate per registration. Give
+            // fixed-height rows their exact seed; all note rows return their
+            // precomputed height from .height without creating a view.
+            noteRows(withEstimate: 1) { $0.height == 1 && $0.id != .footer }
+            noteRows(withEstimate: 30) { $0.height == 30 && $0.id != .footer }
+            noteRows(withEstimate: 140) { $0.id != .footer }
+            footerRows(withHeight: Self.emptyFooterHeight)
+            footerRows(withHeight: Self.contentFooterHeight)
         }
-        list.apply([Row(noteCount: 0, updating: false)])
+        list.apply([Row(id: .footer, height: Self.emptyFooterHeight)])
+    }
+
+    private func noteRows(withEstimate estimate: CGFloat, when matches: @escaping @MainActor (Row) -> Bool) -> ListRow<Row, NoteRow> {
+        ListRow(NoteRow.self)
+            .when(matches)
+            .estimatedHeight(estimate)
+            .height { item, _ in item.height }
+            .configure { [weak self] view, item, _ in self?.configure(view, for: item.id) }
+    }
+
+    private func footerRows(withHeight height: CGFloat) -> ListRow<Row, FooterRow> {
+        ListRow(FooterRow.self)
+            .when { $0.id == .footer && $0.height == height }
+            .estimatedHeight(height)
+            .height { item, _ in item.height }
+            .configure { [weak self] row, _, _ in self?.configure(row) }
     }
 
     func apply(rows: [NoteCell.Context]) {
-        var occurrences: [Row.Key: Int] = [:]
-        var separatorOccurrences: [Row.Key: Int] = [:]
-        var previousKey: Row.Key?
         var count = 0
         var items: [Row] = []
+        var contexts: [Row.ID: NoteCell.Context] = [:]
         items.reserveCapacity(rows.count + 1)
+        contexts.reserveCapacity(rows.count)
         for (index, context) in rows.enumerated() {
             if !context.kind.isSupplymentKind { count += 1 }
             let id: Row.ID
             if index == 0 {
                 id = .leadingSeparator
-            } else if context.kind == .separator, let previousKey {
-                let occurrence = separatorOccurrences[previousKey, default: 0]
-                separatorOccurrences[previousKey] = occurrence + 1
-                id = .separator(after: previousKey, occurrence: occurrence)
+            } else if let timelineID = context.timelineID {
+                id = .node(timelineID)
             } else {
-                let key = Row.Key(noteID: context.noteId, kind: context.kind)
-                let occurrence = occurrences[key, default: 0]
-                occurrences[key] = occurrence + 1
-                id = .note(key, occurrence: occurrence)
-                previousKey = key
+                assertionFailure("Timeline rows must have a node-local identity")
+                continue
             }
-            items.append(Row(id: id, context: context))
+            items.append(Row(id: id, height: context.cellHeight))
+            contexts[id] = context
         }
-        items.append(Row(noteCount: count, updating: count > 0 && updating))
+        noteCount = count
+        contextsByID = contexts
+        items.append(Row(id: .footer, height: count > 0 ? Self.contentFooterHeight : Self.emptyFooterHeight))
         list.apply(items, animated: false)
+
+        // ListViewKit invalidates heights whenever an Item changes. Keep that
+        // equality geometry-only; mounting reads the latest presentation here,
+        // and only the mounted rows with changed content need reconfiguration.
+        for view in list.visibleRowViews {
+            if let row = view as? NoteRow, let id = row.representedID {
+                configure(row, for: id)
+            } else if let footer = view as? FooterRow {
+                configure(footer)
+            }
+        }
+    }
+
+    private func configure(_ row: NoteRow, for id: Row.ID) {
+        guard let context = contextsByID[id] else { return }
+        row.load(context, id: id) { [weak self] in self?.onSelect?($0) }
+    }
+
+    private func configure(_ row: FooterRow) {
+        row.load(count: noteCount, updating: noteCount > 0 && updating)
     }
 
     func setUpdating(_ updating: Bool) {
         guard self.updating != updating else { return }
         self.updating = updating
-        if let footer = list.content.last, footer.noteCount > 0 {
-            list.update(Row(noteCount: footer.noteCount, updating: updating))
-        }
+        if let footer = list.rowView(for: .footer) as? FooterRow { configure(footer) }
     }
 
     func rowRect(at index: Int) -> CGRect { list.rectForRow(at: index) }
@@ -140,10 +131,20 @@ final class TimelineListSurface {
 
 private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
     private var presenter: NoteRowPresenter?
+    private(set) var representedID: TimelineListSurface.Row.ID?
+    private var revision: NoteCell.Context.TimelineRevision?
     private var kind: NoteCell.CellKind?
     private var noteID: NoteID?
     private var onSelect: ((NoteID) -> Void)?
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(openNote))
+    private lazy var openNoteElement: OpenNoteAccessibilityElement = {
+        let element = OpenNoteAccessibilityElement(accessibilityContainer: self)
+        element.isAccessibilityElement = true
+        element.accessibilityTraits = .button
+        element.accessibilityLabel = L10n.text("Open Note")
+        element.activate = { [weak self] in self?.selectNote() ?? false }
+        return element
+    }()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -158,18 +159,24 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         presenter?.frame = bounds
+        if tap.isEnabled { openNoteElement.accessibilityFrameInContainerSpace = bounds }
     }
 
     override func prepareForReuse() {
         super.prepareForReuse()
         tap.isEnabled = false
+        representedID = nil
+        revision = nil
         noteID = nil
         onSelect = nil
         presenter?.prepareForReuse()
-        accessibilityCustomActions = nil
+        accessibilityElements = nil
     }
 
-    func load(_ context: NoteCell.Context, onSelect: ((NoteID) -> Void)?) {
+    func load(_ context: NoteCell.Context, id: TimelineListSurface.Row.ID, onSelect: ((NoteID) -> Void)?) {
+        guard representedID != id || revision != context.timelineRevision else { return }
+        representedID = id
+        revision = context.timelineRevision
         if context.kind != kind {
             presenter?.prepareForReuse()
             presenter?.removeFromSuperview()
@@ -182,9 +189,13 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
         noteID = context.noteId
         self.onSelect = onSelect
         tap.isEnabled = noteID != nil && onSelect != nil
-        accessibilityCustomActions = tap.isEnabled ? [UIAccessibilityCustomAction(
-            name: L10n.text("Open Note"), target: self, selector: #selector(accessibilityOpenNote),
-        )] : nil
+        if let presenter, tap.isEnabled {
+            openNoteElement.accessibilityFrameInContainerSpace = bounds
+            // Keep the note's links, controls, CW and media independently focusable.
+            accessibilityElements = [presenter, openNoteElement]
+        } else {
+            accessibilityElements = nil
+        }
     }
 
     // Row navigation must not consume taps handled by media, text links, or buttons.
@@ -200,13 +211,19 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
         return true
     }
 
-    @objc private func openNote() { _ = accessibilityOpenNote() }
+    @objc private func openNote() { _ = selectNote() }
 
-    @objc private func accessibilityOpenNote() -> Bool {
+    private func selectNote() -> Bool {
         guard let noteID, let onSelect else { return false }
         onSelect(noteID)
         return true
     }
+}
+
+private final class OpenNoteAccessibilityElement: UIAccessibilityElement {
+    var activate: (() -> Bool)?
+
+    override func accessibilityActivate() -> Bool { activate?() ?? false }
 }
 
 private final class FooterRow: ListRowView {

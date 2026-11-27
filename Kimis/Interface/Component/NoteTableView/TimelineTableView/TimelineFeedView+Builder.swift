@@ -61,6 +61,13 @@ extension TimelineFeedView {
 
         var insertContentHeight = false
         var resetToTop = false
+        if patch.kind == .insert {
+            var canApply = false
+            DispatchQueue.main.asyncAndWait(execute: DispatchWorkItem {
+                canApply = self.canApplyPrepend()
+            })
+            guard canApply else { return false }
+        }
         let ctx = Self.translate(rawNodes: patch.nodes)
 
         switch patch.kind {
@@ -86,13 +93,14 @@ extension TimelineFeedView {
         let result = Self.preparedResult(patchContainer, copyingContexts: copyingContexts)
         let renderTarget = result.context
         let render = DispatchWorkItem {
-            NoteCell.Context.renderLayouts(for: renderTarget, width: width)
+            NoteCell.Context.renderLayouts(for: renderTarget, width: width, capturingTimelineRevision: copyingContexts)
         }
         renderQueue.asyncAndWait(execute: render)
 
         var applied = false
         let item = DispatchWorkItem {
             guard self.canApplyPagerUpdate(), self.bounds.width == width else { return }
+            guard !insertContentHeight || self.canApplyPrepend() else { return }
             self.applyDataSource(
                 result,
                 insertContentHeight: insertContentHeight,
@@ -110,7 +118,7 @@ extension TimelineFeedView {
         let source = Self.preparedResult(source, copyingContexts: copyingContexts)
         print("[*] timeline table view calling reload with render only")
         let render = DispatchWorkItem {
-            NoteCell.Context.renderLayouts(for: source.context, width: width)
+            NoteCell.Context.renderLayouts(for: source.context, width: width, capturingTimelineRevision: copyingContexts)
         }
         renderQueue.asyncAndWait(execute: render)
         let item = DispatchWorkItem {
@@ -166,13 +174,26 @@ extension TimelineFeedView {
     }
 
     static func translate(rawNodes: [NoteNode]) -> [NoteCell.Context] {
-        var result: [[NoteCell.Context]] = []
-        let builder = rawNodes.map { $0.translateToContext() }
-        for idx in 0 ..< builder.count {
-            let group = builder[idx]
-            result.append(group)
-            result.append([.init(kind: .separator)])
+        struct Role: Hashable {
+            let noteId: NoteID
+            let kind: NoteCell.CellKind
         }
-        return result.flatMap(\.self)
+        return rawNodes.flatMap { node in
+            let rows = node.translateToContext()
+            var occurrences: [Role: Int] = [:]
+            for row in rows {
+                guard let noteId = row.noteId else { continue }
+                let role = Role(noteId: noteId, kind: row.kind)
+                let occurrence = occurrences[role, default: 0]
+                occurrences[role] = occurrence + 1
+                row.timelineID = .note(.init(
+                    noteId: noteId, kind: row.kind.rawValue, occurrence: occurrence,
+                    nodeId: node.main, nodePresentationID: node.presentationID,
+                ))
+            }
+            let separator = NoteCell.Context(kind: .separator)
+            separator.timelineID = .separator(node.presentationID)
+            return rows + [separator]
+        }
     }
 }

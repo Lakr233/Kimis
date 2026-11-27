@@ -9,6 +9,13 @@ import Foundation
 
 public class NoteNode: Codable, Identifiable, Hashable, Equatable {
     public var id: Int { hashValue }
+    // Cached nodes are reused across patch application and timeline layouts.
+    // This presentation identity is not part of the serialized node or its content equality.
+    public let presentationID = UUID()
+
+    private enum CodingKeys: String, CodingKey {
+        case main, incompleteHeader, replies
+    }
     // 主要展示的内容
     public let main: NoteID
     // 增加显示全部数据的按钮
