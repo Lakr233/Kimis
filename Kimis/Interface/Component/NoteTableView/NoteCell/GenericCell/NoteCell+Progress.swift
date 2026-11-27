@@ -8,13 +8,11 @@
 import UIKit
 
 extension NoteCell {
-    class Progress: NoteCell {
+    class Progress: NoteRowPresenter {
         let indicator = UIActivityIndicatorView()
 
-        override var canBecomeFocused: Bool { false }
-
-        override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-            super.init(style: style, reuseIdentifier: reuseIdentifier)
+        required init(frame: CGRect) {
+            super.init(frame: frame)
             container.addSubview(indicator)
         }
 

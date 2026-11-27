@@ -1,0 +1,305 @@
+//
+//  TimelineFeedView.swift
+//  Kimis
+//
+//  Created by Lakr Aream on 2022/11/17.
+//
+
+import Combine
+import SnapKit
+import Source
+import UIKit
+
+final class TimelineFeedView: UIView, UIScrollViewDelegate {
+    weak var source: Source? = Account.shared.source
+    var cancellable = Set<AnyCancellable>()
+    let renderQueue = DispatchQueue(label: "wiki.qaq.timeline.render")
+    let refreshCaller = CurrentValueSubject<Bool, Never>(true)
+    @Published var layoutWidth: CGFloat = 0
+    @Published var scrollLocation: CGPoint = .zero
+
+    private let legacyTable: LegacyTimelineTableView?
+    private let list: TimelineListSurface?
+    var usesList: Bool { list != nil }
+    var shouldRestoreAfterListApply: Bool { list?.readerOwnsOffset == false }
+    let scrollView: UIScrollView
+    var visibleRows: [Int] {
+        list?.visibleRows ?? legacyTable?.indexPathsForVisibleRows?.map(\.row) ?? []
+    }
+
+    func rowRect(at index: Int) -> CGRect {
+        list?.rowRect(at: index) ?? legacyTable?.rectForRow(at: IndexPath(row: index, section: 0)) ?? .zero
+    }
+
+    var shouldYieldPanToPager: ((UIPanGestureRecognizer) -> Bool)? {
+        didSet { legacyTable?.shouldYieldPanToPager = shouldYieldPanToPager }
+    }
+
+    func prioritizePager(_ pager: UIPanGestureRecognizer) {
+        // ListView is final; the pager direction gate rejects vertical pans.
+        // Do not change the existing table recognizer relationship.
+        list?.scrollView.panGestureRecognizer.require(toFail: pager)
+    }
+
+    let _dataBuildQueue = DispatchQueue(label: "wiki.qaq.note.table.builder")
+    let timeline: TimelineSource
+    let pullToRefresh = UIRefreshControl()
+    private(set) var isActive = false
+    private var nextPageRequestTime: TimeInterval = 0
+    private let viewportOwner = UUID()
+    private var pendingViewport: TimelineSource.Viewport?
+    private var renderedWidth: CGFloat = 0
+    private var isFetchProgressVisible = false
+    @Published private(set) var defersPagerUpdates = false
+    private var needsRenderAfterPaging = false
+
+    struct PatchResult: Equatable {
+        let order: Int
+        let context: [NoteCell.Context]
+    }
+
+    static let initialPatchOrder = Int.min
+
+    @Published var patchResult: PatchResult = .init(order: initialPatchOrder, context: []) {
+        didSet { assert(Thread.isMainThread) }
+    }
+
+    private let separator = NoteCell.Context(kind: .separator)
+    var context: [NoteCell.Context] { [separator] + patchResult.context }
+
+    var onViewportScroll: ((UIScrollView) -> Void)?
+    var guider: NoteTableView.NewItemGuider?
+
+    init(timeline: TimelineSource) {
+        self.timeline = timeline
+        // Keep the existing backend as the default until pager/anchor parity is verified.
+        #if DEBUG
+            let useList = ProcessInfo.processInfo.arguments.contains("-TimelineListViewKit")
+        #else
+            let useList = false
+        #endif
+        if useList {
+            let list = TimelineListSurface()
+            self.list = list
+            legacyTable = nil
+            scrollView = list.scrollView
+        } else {
+            let table = LegacyTimelineTableView()
+            legacyTable = table
+            list = nil
+            scrollView = table
+        }
+        super.init(frame: .zero)
+        addSubview(scrollView)
+        scrollView.snp.makeConstraints { $0.edges.equalToSuperview() }
+        scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.alwaysBounceVertical = true
+        scrollView.scrollsToTop = false
+        scrollView.refreshControl = pullToRefresh
+        pullToRefresh.addTarget(self, action: #selector(refreshControlValueChanged), for: .valueChanged)
+        legacyTable?.$scrollLocation
+            .sink { [weak self] in self?.scrollLocation = $0 }
+            .store(in: &cancellable)
+        legacyTable?.progressIndicator.isHidden = true
+        list?.scrollView.delegate = self
+        list?.onSelect = { [weak self] noteID in
+            guard let self else { return }
+            source?.timeline.pointOfInterest = noteID
+            ControllerRouting.pushing(tag: .note, referencer: scrollView, associatedData: noteID)
+        }
+        createPublishers()
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        scrollLocation = scrollView.contentOffset
+    }
+
+    override func layoutSubviews() {
+        if layoutWidth > 0, layoutWidth != bounds.width, pendingViewport == nil {
+            pendingViewport = viewportSnapshot()
+        }
+        super.layoutSubviews()
+        if layoutWidth != bounds.width { layoutWidth = bounds.width }
+    }
+
+    func setActive(_ active: Bool) {
+        guard active != isActive else { return }
+        if !active, timeline.viewport?.owner == viewportOwner || timeline.viewport == nil {
+            rememberViewport()
+        }
+        isActive = active
+        scrollView.scrollsToTop = active
+        if active { prepareStoredViewport() }
+    }
+
+    func prepareStoredViewport() {
+        guard let viewport = timeline.viewport, viewport.owner != viewportOwner else { return }
+        pendingViewport = viewport
+        restorePendingViewport()
+    }
+
+    func setPagerUpdatesDeferred(_ deferred: Bool) {
+        guard defersPagerUpdates != deferred else { return }
+        defersPagerUpdates = deferred
+        if !deferred { list?.setUpdating(isFetchProgressVisible) }
+        if !deferred, needsRenderAfterPaging {
+            needsRenderAfterPaging = false
+            refreshCaller.send(true)
+        }
+    }
+
+    func canApplyPagerUpdate() -> Bool {
+        guard defersPagerUpdates else { return true }
+        needsRenderAfterPaging = true
+        return false
+    }
+
+    func didScrollVertically() {
+        guard isActive, window != nil else { return }
+        if scrollView.isDragging || scrollView.isDecelerating { pendingViewport = nil }
+        onViewportScroll?(scrollView)
+        guard scrollView.isDragging || scrollView.isDecelerating, !timeline.updating, !patchResult.context.isEmpty,
+              scrollView.contentOffset.y >= -scrollView.adjustedContentInset.top else { return }
+        if scrollView.isDragging, scrollView.panGestureRecognizer.velocity(in: scrollView).y > 0 { return }
+        let bottom = scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - bounds.height
+        guard scrollView.contentOffset.y >= bottom - 10 else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now >= nextPageRequestTime else { return }
+        nextPageRequestTime = now + 2
+        timeline.requestUpdate(direction: .older)
+    }
+
+    @objc private func refreshControlValueChanged() {
+        let timeline = timeline
+        withMainActor(delay: 1) { [weak self] in
+            self?.pullToRefresh.endRefreshing()
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { [weak timeline] in
+            timeline?.requestUpdate(direction: .newer)
+        }
+    }
+
+    func viewportSnapshot() -> TimelineSource.Viewport? {
+        guard !patchResult.context.isEmpty, bounds.width > 0 else { return nil }
+        let visibleTop = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
+        let rows = context
+        let row = visibleRows.first { index in
+            rows[safe: index]?.noteId != nil && (!usesList || rowRect(at: index).maxY > visibleTop)
+        }
+        let anchor = row.flatMap { index -> TimelineSource.Viewport.Row? in
+            guard index > 0, let item = rows[safe: index], let noteId = item.noteId else { return nil }
+            let occurrence = patchResult.context.prefix(index - 1).reduce(into: 0) { count, preceding in
+                if preceding.noteId == noteId, preceding.kind == item.kind { count += 1 }
+            }
+            return .init(noteId: noteId, kind: item.kind.rawValue, occurrence: occurrence)
+        }
+        return .init(
+            owner: viewportOwner,
+            row: anchor,
+            offsetInRow: row.map { Double(visibleTop - rowRect(at: $0).minY) } ?? 0,
+            offsetFromTop: Double(visibleTop),
+        )
+    }
+
+    func rememberViewport() {
+        guard pendingViewport == nil, let viewport = viewportSnapshot() else { return }
+        timeline.viewport = viewport
+    }
+
+    func setFetchProgress(_ updating: Bool) {
+        guard updating != isFetchProgressVisible else { return }
+        isFetchProgressVisible = updating
+        legacyTable?.footerProgressWorkingJobs += updating ? 1 : -1
+        if !defersPagerUpdates { list?.setUpdating(updating) }
+    }
+
+    func refreshDisplay(_ result: PatchResult) {
+        if let legacyTable, patchResult == result {
+            legacyTable.updateAndReconfigureVisibleCells()
+        } else {
+            let previousViewport = shouldRestoreAfterListApply ? viewportSnapshot() : nil
+            display(result, replacing: true)
+            if let previousViewport { restoreViewport(previousViewport) }
+        }
+    }
+
+    nonisolated static func preparedResult(_ result: PatchResult, copyingContexts: Bool) -> PatchResult {
+        // The list retains committed contexts for virtualization. Lay out a new
+        // set on the worker so a skipped/late patch cannot mutate mounted rows.
+        guard copyingContexts else { return result }
+        return .init(order: result.order, context: result.context.map { item in
+            let copy = NoteCell.Context(kind: item.kind, noteId: item.noteId, connectors: item.connectors)
+            copy.source = item.source
+            copy.disablePaddingAfter = item.disablePaddingAfter
+            copy.disableRenoteOptomization = item.disableRenoteOptomization
+            copy.disableOperationStrip = item.disableOperationStrip
+            copy.disablePreviewReason = item.disablePreviewReason
+            return copy
+        })
+    }
+
+    func display(_ result: PatchResult, replacing: Bool) {
+        if let legacyTable {
+            let rows = [separator] + result.context
+            if replacing {
+                legacyTable.context = rows
+                legacyTable.reloadData()
+            } else {
+                legacyTable.applyPatch(rows)
+            }
+            legacyTable.progressIndicator.isHidden = result.context.isEmpty
+        } else {
+            list?.apply(rows: [separator] + result.context)
+        }
+        patchResult = result
+    }
+
+    func scrollToTop() {
+        if let legacyTable {
+            let firstRow = IndexPath(row: 0, section: 0)
+            if legacyTable.isExist(indexPath: firstRow) {
+                legacyTable.scrollToRow(at: firstRow, at: .top, animated: true)
+            }
+        } else {
+            let top = -scrollView.adjustedContentInset.top
+            scrollView.setContentOffset(CGPoint(x: 0, y: top), animated: true)
+        }
+    }
+
+    func didRender(usingWidth width: CGFloat) {
+        renderedWidth = width
+        restorePendingViewport()
+        if isActive { rememberViewport() }
+    }
+
+    private func restorePendingViewport() {
+        guard let viewport = pendingViewport, renderedWidth > 0, renderedWidth == bounds.width,
+              !patchResult.context.isEmpty else { return }
+        pendingViewport = nil
+        restoreViewport(viewport)
+    }
+
+    func restoreViewport(_ viewport: TimelineSource.Viewport) {
+        var offset = CGFloat(viewport.offsetFromTop)
+        if let anchor = viewport.row {
+            var occurrence = 0
+            for (index, item) in patchResult.context.enumerated() where item.noteId == anchor.noteId && item.kind.rawValue == anchor.kind {
+                if occurrence == anchor.occurrence {
+                    list?.settleRow(at: index + 1)
+                    let row = rowRect(at: index + 1)
+                    offset = row.minY + min(CGFloat(viewport.offsetInRow), row.height)
+                    break
+                }
+                occurrence += 1
+            }
+        }
+        let top = -scrollView.adjustedContentInset.top
+        let bottom = max(top, scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - bounds.height)
+        let target = CGPoint(x: 0, y: min(max(top, offset + top), bottom))
+        if scrollView.contentOffset != target { scrollView.setContentOffset(target, animated: false) }
+        if isActive { rememberViewport() }
+    }
+}

@@ -185,7 +185,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         selectedEndpoint = endpoint
         let table = endpoint.flatMap { preparePage(for: $0)?.table }
         updatePageActivity()
-        if changed, let table { updateHeader(for: table) }
+        if changed, let table { updateHeader(for: table.scrollView) }
         if changed {
             tabStrip.updateSelection(endpoint, animated: animated)
             positionPager(animated: animated && !interruptedSwipe && !UIAccessibility.isReduceMotionEnabled)
@@ -223,7 +223,8 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     func scrollSelectedFeedToTop() {
         guard let selectedEndpoint, let table = pages[selectedEndpoint]?.table else { return }
         revealHeader()
-        table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: true)
+        let scrollView = table.scrollView
+        scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: true)
     }
 
     private func preparePage(for endpoint: Endpoint) -> FeedPage? {
@@ -238,8 +239,9 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         // Both scroll views decide direction independently at recognition time.
         // A vertical drag must not wait for its enclosing horizontal pager to fail.
         page.table.shouldYieldPanToPager = { [weak pager] pan in pager?.acceptsHorizontalPan(pan) == true }
+        page.table.prioritizePager(pager.panGestureRecognizer)
         if let backGesture = navigationController?.interactivePopGestureRecognizer {
-            page.table.panGestureRecognizer.require(toFail: backGesture)
+            page.table.scrollView.panGestureRecognizer.require(toFail: backGesture)
         }
         pages[endpoint] = page
         pager.addSubview(page)
@@ -280,7 +282,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         if size.width > 0 { page.layoutIfNeeded() }
     }
 
-    private func updateHeader(for table: TimelineTableView) {
+    private func updateHeader(for table: UIScrollView) {
         let top = -table.adjustedContentInset.top
         let bottom = max(top, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height)
         let position = min(max(top, table.contentOffset.y), bottom) - top
@@ -387,12 +389,12 @@ private final class TimelineHeader: UIView {
 }
 
 private final class FeedPage: UIView {
-    let table: TimelineTableView
+    let table: TimelineFeedView
     private let guider = NoteTableView.NewItemGuider()
     private let feedStatus: TimelineFeedStatusView
 
     init(timeline: TimelineSource) {
-        let table = TimelineTableView(timeline: timeline)
+        let table = TimelineFeedView(timeline: timeline)
         self.table = table
         feedStatus = TimelineFeedStatusView(table: table)
         super.init(frame: .zero)
@@ -408,6 +410,7 @@ private final class FeedPage: UIView {
     required init?(coder _: NSCoder) { fatalError() }
 
     func updateInsets(top: CGFloat, bottom: CGFloat) {
+        let table = self.table.scrollView
         guard table.contentInset.top != top || table.contentInset.bottom != bottom else { return }
         let y = table.contentOffset.y
         let oldTop = -table.adjustedContentInset.top
@@ -425,6 +428,7 @@ private final class FeedPage: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        let table = self.table.scrollView
         let inset = IH.preferredPadding(usingWidth: bounds.width)
         let top = table.contentInset.top
         let height = max(0, bounds.height - top - table.contentInset.bottom)
@@ -481,7 +485,7 @@ private final class TimelinePager: UIScrollView {
             guard x >= window.bounds.minX + 20, x <= window.bounds.maxX - 20 else { return false }
         }
         var hit = hitTest(start, with: nil)
-        while let view = hit, view !== self, !(view is TimelineTableView) {
+        while let view = hit, view !== self, !(view.superview is TimelineFeedView) {
             let hasOwnSwipe = view.gestureRecognizers?.contains { $0.isEnabled && ($0 is UIPanGestureRecognizer || $0 is UISwipeGestureRecognizer) } ?? false
             if view is UIScrollView || hasOwnSwipe { return false }
             hit = view.superview

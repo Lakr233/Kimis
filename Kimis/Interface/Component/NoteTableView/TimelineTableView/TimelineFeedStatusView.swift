@@ -9,7 +9,7 @@ final class TimelineFeedStatusView: UIView {
     private let message = UILabel()
     private var subscription: AnyCancellable?
 
-    init(table: TimelineTableView) {
+    init(table: TimelineFeedView) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         clipsToBounds = true
@@ -32,7 +32,6 @@ final class TimelineFeedStatusView: UIView {
         // Do not flash placeholders in front of cached rows while the first table snapshot is built.
         let hasInitialContent = !table.timeline.obtainDataSource().nodes.isEmpty
         update(state: table.timeline.latestFetchState, rows: table.patchResult, hasInitialContent: hasInitialContent)
-        table.progressIndicator.isHidden = table.patchResult.context.isEmpty
         subscription = table.timeline.$latestFetchState
             .removeDuplicates()
             .combineLatest(table.$patchResult.removeDuplicates(), table.$defersPagerUpdates)
@@ -42,19 +41,18 @@ final class TimelineFeedStatusView: UIView {
                 guard let table, !table.defersPagerUpdates else { return }
                 let rows = table.patchResult
                 self?.update(state: table.timeline.latestFetchState, rows: rows, hasInitialContent: hasInitialContent)
-                table.progressIndicator.isHidden = rows.context.isEmpty
             }
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    private func update(state: TimelineSource.LatestFetchState, rows: TimelineTableView.PatchReuslt, hasInitialContent: Bool) {
+    private func update(state: TimelineSource.LatestFetchState, rows: TimelineFeedView.PatchResult, hasInitialContent: Bool) {
         let hasPendingContent: Bool
         if case let .content(throughPatch) = state {
             hasPendingContent = rows.order < throughPatch
         } else {
-            hasPendingContent = hasInitialContent && rows.order == TimelineTableView.initialPatchOrder
+            hasPendingContent = hasInitialContent && rows.order == TimelineFeedView.initialPatchOrder
         }
         if !rows.context.isEmpty || hasPendingContent {
             isHidden = true

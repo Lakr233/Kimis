@@ -9,14 +9,14 @@ import Combine
 import UIKit
 
 extension NoteCell {
-    class FullCell: NoteCell {
+    class FullCell: NoteRowPresenter {
         let noteView = NoteView()
         var snapshot: Snapshot?
 
         let connectorUp = UIView()
 
-        override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-            super.init(style: style, reuseIdentifier: reuseIdentifier)
+        required init(frame: CGRect) {
+            super.init(frame: frame)
             container.addSubview(noteView)
             connectorUp.layer.maskedCorners = [
                 .layerMinXMaxYCorner, .layerMaxXMaxYCorner,

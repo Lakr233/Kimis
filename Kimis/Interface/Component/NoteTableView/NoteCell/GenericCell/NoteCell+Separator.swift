@@ -8,13 +8,11 @@
 import UIKit
 
 extension NoteCell {
-    class Separator: NoteCell {
+    class Separator: NoteRowPresenter {
         let sep = UIView()
 
-        override var canBecomeFocused: Bool { false }
-
-        override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-            super.init(style: style, reuseIdentifier: reuseIdentifier)
+        required init(frame: CGRect) {
+            super.init(frame: frame)
             container.addSubview(sep)
             sep.backgroundColor = .separator.withAlphaComponent(0.5)
         }

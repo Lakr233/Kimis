@@ -1,5 +1,5 @@
 //
-//  TimelineTableView+Guider.swift
+//  TimelineFeedView+Guider.swift
 //  Kimis
 //
 //  Created by Lakr Aream on 2022/12/5.
@@ -9,7 +9,7 @@ import Combine
 import GlyphixTextFx
 import UIKit
 
-extension TimelineTableView {
+extension TimelineFeedView {
     func presentNewItemGuider() {
         if guider?.button.allTargets.isEmpty ?? false {
             guider?.button.defaultButton()
@@ -19,36 +19,30 @@ extension TimelineTableView {
     }
 
     @objc private func guiderButtonTapped() {
-        let indexPath = IndexPath(row: 0, section: 0)
-        if isExist(indexPath: indexPath) {
-            scrollToRow(at: indexPath, at: .top, animated: true)
-        }
+        scrollToTop()
     }
 
     func updateGuiderCount() {
         guard isActive, let guider, guider.count > 0 else { return }
 
-        var decisionIndex: IndexPath?
+        var decisionIndex: Int?
 
         var contentShift: CGFloat = 0
-        if let header = tableHeaderView?.frame.height {
-            contentShift += header
-        }
         if parentViewController?.edgesForExtendedLayout.contains(.top) ?? false,
            let safeHeight = superview?.safeAreaInsets.top
         {
             contentShift += safeHeight
         }
-        for item in indexPathsForVisibleRows ?? [] {
-            let rect = rectForRow(at: item)
-            guard rect.minY >= visibleRect.minY + contentShift else { continue }
+        for item in visibleRows {
+            let rect = rowRect(at: item)
+            guard rect.minY >= scrollView.bounds.minY + contentShift else { continue }
             decisionIndex = item
             break
         }
 
         guard let decisionIndex else { return }
 
-        let row = decisionIndex.row
+        let row = decisionIndex
         var count = 0
         if row > 0 {
             for ctx in context.prefix(row) where !ctx.kind.isSupplymentKind {

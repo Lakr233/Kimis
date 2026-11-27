@@ -9,15 +9,15 @@ import Combine
 import UIKit
 
 extension NoteCell {
-    class MoreHeaderCell: NoteCell {
+    class MoreHeaderCell: NoteRowPresenter {
         let label = UILabel()
         let icon = UIImageView()
         let connectorUp = UIView()
         let connectorBall = UIView()
         let connectorDown = UIView()
 
-        override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-            super.init(style: style, reuseIdentifier: reuseIdentifier)
+        required init(frame: CGRect) {
+            super.init(frame: frame)
 
             container.addSubview(connectorUp)
             container.addSubview(connectorBall)

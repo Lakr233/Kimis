@@ -10,8 +10,8 @@ import UIKit
 
 extension NoteCell {
     class PinnedCell: MainCell {
-        override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-            super.init(style: style, reuseIdentifier: reuseIdentifier)
+        required init(frame: CGRect) {
+            super.init(frame: frame)
 
             preview.pinned = true
         }

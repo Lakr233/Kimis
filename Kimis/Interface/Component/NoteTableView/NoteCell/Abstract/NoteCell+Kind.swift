@@ -22,9 +22,9 @@ extension NoteCell {
         case replyPadded
 
         var cellId: String { rawValue }
-        var cell: NoteCell.Type {
+        var presenter: NoteRowPresenter.Type {
             switch self {
-            case .abstract: NoteCell.self
+            case .abstract: NoteRowPresenter.self
             case .separator: NoteCell.Separator.self
             case .progress: NoteCell.Progress.self
             case .moreHeader: MoreHeaderCell.self
@@ -60,7 +60,7 @@ extension NoteCell {
 
     static func registeringCells(for tableView: UITableView) {
         for cell in CellKind.allCases {
-            tableView.register(cell.cell, forCellReuseIdentifier: cell.cellId)
+            tableView.register(NoteCell.self, forCellReuseIdentifier: cell.cellId)
         }
     }
 }

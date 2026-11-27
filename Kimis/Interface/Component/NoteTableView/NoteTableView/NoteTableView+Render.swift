@@ -15,11 +15,8 @@ private extension Array {
     }
 }
 
-extension NoteTableView {
-    private func _render(target: [NoteCell.Context], width: CGFloat) {
-        footerProgressWorkingJobs += 1
-        defer { footerProgressWorkingJobs -= 1 }
-
+extension NoteCell.Context {
+    static func renderLayouts(for target: [NoteCell.Context], width: CGFloat) {
         let cores = ProcessInfo.processInfo.processorCount
         if target.count < cores * 5 {
             target.forEach { $0.renderLayout(usingWidth: width) }
@@ -40,10 +37,14 @@ extension NoteTableView {
             group.wait()
         }
     }
+}
 
+extension NoteTableView {
     func render(target: [NoteCell.Context], width: CGFloat, ticket: UUID? = nil) {
         let renderBegin = Date()
-        _render(target: target, width: width)
+        footerProgressWorkingJobs += 1
+        defer { footerProgressWorkingJobs -= 1 }
+        NoteCell.Context.renderLayouts(for: target, width: width)
         print(
             """
             [Render] initialized render request

@@ -9,7 +9,7 @@ import Combine
 import UIKit
 
 extension NoteCell {
-    class ReplyCell: NoteCell {
+    class ReplyCell: NoteRowPresenter {
         let preview = NotePreview()
 
         let connectorUp = UIView()
@@ -17,8 +17,8 @@ extension NoteCell {
 
         var snapshot: Snapshot?
 
-        override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-            super.init(style: style, reuseIdentifier: reuseIdentifier)
+        required init(frame: CGRect) {
+            super.init(frame: frame)
             container.addSubview(preview)
 
             connectorUp.layer.maskedCorners = [

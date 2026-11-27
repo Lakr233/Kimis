@@ -9,7 +9,7 @@ import Combine
 import UIKit
 
 extension NoteCell {
-    class ReplyPaddedCell: NoteCell {
+    class ReplyPaddedCell: NoteRowPresenter {
         let preview = NotePreview()
 
         let connectorUp = UIView()
@@ -19,8 +19,8 @@ extension NoteCell {
 
         var snapshot: Snapshot?
 
-        override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-            super.init(style: style, reuseIdentifier: reuseIdentifier)
+        required init(frame: CGRect) {
+            super.init(frame: frame)
             connectorAttach = .init(lineWidth: IH.connectorWidth, lineRadius: 30, lineColor: .separator)
 
             container.addSubview(connectorUp)

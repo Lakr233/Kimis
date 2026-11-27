@@ -9,14 +9,14 @@ import Combine
 import UIKit
 
 extension NoteCell {
-    class MoreReplyPaddedCell: NoteCell {
+    class MoreReplyPaddedCell: NoteRowPresenter {
         var connectorAttach: LeftBottomCurveLine!
         let connectorBall = UIView()
         let connectorDown = UIView()
         let connectorPass = UIView()
 
-        override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-            super.init(style: style, reuseIdentifier: reuseIdentifier)
+        required init(frame: CGRect) {
+            super.init(frame: frame)
 
             connectorAttach = .init(lineWidth: IH.connectorWidth, lineRadius: 30, lineColor: .separator)
 

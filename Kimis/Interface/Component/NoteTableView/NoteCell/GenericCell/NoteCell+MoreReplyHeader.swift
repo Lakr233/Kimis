@@ -10,8 +10,8 @@ import UIKit
 
 extension NoteCell {
     class MoreReplyHeaderCell: MoreHeaderCell {
-        override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-            super.init(style: style, reuseIdentifier: reuseIdentifier)
+        required init(frame: CGRect) {
+            super.init(frame: frame)
             icon.image = .fluent(.arrow_maximize_vertical_filled)
             label.text = L10n.text("Expend Collapsed Replies")
         }

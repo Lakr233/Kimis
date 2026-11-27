@@ -1,5 +1,5 @@
 //
-//  TimelineTableView+Publisher.swift
+//  TimelineFeedView+Publisher.swift
 //  Kimis
 //
 //  Created by Lakr Aream on 2022/12/7.
@@ -8,8 +8,14 @@
 import Combine
 import Foundation
 
-extension TimelineTableView {
+extension TimelineFeedView {
     func createPublishers() {
+        source?.notesChange
+            .debounce(for: .seconds(0.1), scheduler: DispatchQueue.global())
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshCaller.send(true) }
+            .store(in: &cancellable)
+
         Publishers.CombineLatest3(
             timeline.updateAvailable,
             $layoutWidth
@@ -34,11 +40,11 @@ extension TimelineTableView {
             .debounce(for: .seconds(0.1), scheduler: RunLoop.main)
             .filter { $0.y > 100 }
             .compactMap { [weak self] _ in
-                guard let self, isActive else { return nil as IndexPath? }
-                return indexPathsForVisibleRows?.middle
+                guard let self, isActive else { return nil as Int? }
+                return visibleRows.middle
             }
             .compactMap { [weak self] value in
-                self?.retainContext(atIndexPath: value)
+                self?.context[safe: value]
             }
             .compactMap(\.noteId)
             .removeDuplicates()

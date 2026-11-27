@@ -1,25 +1,26 @@
 //
-//  TimelineTableView+Builder.swift
+//  TimelineFeedView+Builder.swift
 //  Kimis
 //
 //  Created by Lakr Aream on 2022/12/7.
 //
 
-import Combine
 import UIKit
 
-extension TimelineTableView {
+extension TimelineFeedView {
     func preparePatchesIfNeededAndRenderUpdate() {
         assert(DispatchQueue.isCurrent(_dataBuildQueue))
         guard source != nil else { return }
 
-        var original: PatchReuslt?
+        var original: PatchResult?
         var width: CGFloat = 0
+        var copyingContexts = false
 
         let item = DispatchWorkItem {
             guard self.canApplyPagerUpdate() else { return }
             original = self.patchResult
             width = self.bounds.width
+            copyingContexts = self.usesList
         }
         DispatchQueue.main.asyncAndWait(execute: item)
 
@@ -27,22 +28,23 @@ extension TimelineTableView {
 
         if rollingBuild.order == Self.initialPatchOrder {
             let upstream = timeline.obtainDataSource()
-            let compile = PatchReuslt(
+            let compile = PatchResult(
                 order: upstream.orderEqualAndBefore,
                 context: Self.translate(rawNodes: upstream.nodes),
             )
-            reloadWithRenderOnly(source: compile, usingWidth: width)
+            reloadWithRenderOnly(source: compile, usingWidth: width, copyingContexts: copyingContexts)
         } else {
             let patches = timeline.obtainPatches(after: rollingBuild.order)
             print("[*] timeline table view fetched \(patches.count) patches")
             if patches.isEmpty {
-                reloadWithRenderOnly(source: rollingBuild, usingWidth: width)
+                reloadWithRenderOnly(source: rollingBuild, usingWidth: width, copyingContexts: copyingContexts)
             } else {
                 for patch in patches {
                     guard kApplyPatchAndRenderWithReload(
                         transactionApplyTo: &rollingBuild,
                         tableViewWidth: width,
                         patch: patch,
+                        copyingContexts: copyingContexts,
                     ) else { return }
                 }
             }
@@ -50,9 +52,10 @@ extension TimelineTableView {
     }
 
     private func kApplyPatchAndRenderWithReload(
-        transactionApplyTo patchContainer: inout PatchReuslt,
+        transactionApplyTo patchContainer: inout PatchResult,
         tableViewWidth width: CGFloat,
         patch: TimelineSource.Patch,
+        copyingContexts: Bool,
     ) -> Bool {
         assert(DispatchQueue.isCurrent(_dataBuildQueue))
 
@@ -80,16 +83,16 @@ extension TimelineTableView {
             )
         }
 
-        let renderTarget = patchContainer.context
+        let result = Self.preparedResult(patchContainer, copyingContexts: copyingContexts)
+        let renderTarget = result.context
         let render = DispatchWorkItem {
-            self.render(target: renderTarget, width: width)
+            NoteCell.Context.renderLayouts(for: renderTarget, width: width)
         }
         renderQueue.asyncAndWait(execute: render)
 
-        let result: PatchReuslt = patchContainer
         var applied = false
         let item = DispatchWorkItem {
-            guard self.canApplyPagerUpdate() else { return }
+            guard self.canApplyPagerUpdate(), self.bounds.width == width else { return }
             self.applyDataSource(
                 result,
                 insertContentHeight: insertContentHeight,
@@ -103,80 +106,41 @@ extension TimelineTableView {
         return applied
     }
 
-    func reloadWithRenderOnly(source: PatchReuslt, usingWidth width: CGFloat) {
+    private func reloadWithRenderOnly(source: PatchResult, usingWidth width: CGFloat, copyingContexts: Bool) {
+        let source = Self.preparedResult(source, copyingContexts: copyingContexts)
         print("[*] timeline table view calling reload with render only")
         let render = DispatchWorkItem {
-            self.render(target: source.context, width: width)
+            NoteCell.Context.renderLayouts(for: source.context, width: width)
         }
         renderQueue.asyncAndWait(execute: render)
         let item = DispatchWorkItem {
-            guard self.canApplyPagerUpdate() else { return }
-            if self.patchResult == source {
-                self.updateAndReconfigureVisibleCells()
-            } else {
-                UIView.performWithoutAnimation {
-                    self.patchResult = source
-                    self.reloadData()
-                }
-            }
+            guard self.canApplyPagerUpdate(), self.bounds.width == width else { return }
+            self.refreshDisplay(source)
             self.didRender(usingWidth: width)
         }
         DispatchQueue.main.asyncAndWait(execute: item)
     }
 
-    func diffableUpdate(toTarget targetResult: PatchReuslt) {
-        dataUpdateLock.lock()
-        defer { dataUpdateLock.unlock() }
-        let recordedOffset = contentOffset
-        defer { contentOffset = recordedOffset }
-        UIView.performWithoutAnimation {
-            beginUpdates()
-            let diff = targetResult.context.difference(from: self.patchResult.context)
-            for change in diff {
-                switch change {
-                // Context has one permanent separator row before the patch rows.
-                case let .insert(offset, _, _):
-                    self.insertRows(at: [IndexPath(row: offset + 1, section: 0)], with: .none)
-                case let .remove(offset, _, _):
-                    self.deleteRows(at: [IndexPath(row: offset + 1, section: 0)], with: .none)
-                }
-            }
-            self.patchResult = targetResult
-            endUpdates()
-            updateAndReconfigureVisibleCells()
-        }
-        setNeedsLayout()
-        layoutIfNeeded()
-        layoutSubviews()
-    }
-
-    func applyDataSource(_ targetResult: PatchReuslt, insertContentHeight: Bool = false, resetToTop: Bool = false) {
+    func applyDataSource(_ targetResult: PatchResult, insertContentHeight: Bool = false, resetToTop: Bool = false) {
         print("[*] timeline table view calling reload with source order at \(targetResult.order) insert \(insertContentHeight)")
         assert(Thread.isMainThread)
 
         let previousResult = patchResult
-        let previousOffset = contentOffset
-        let previousHeight = contentSize.height
+        let previousOffset = scrollView.contentOffset
+        let previousHeight = scrollView.contentSize.height
 
-        let retainedViewport = resetToTop && !isActive ? viewportSnapshot() : nil
+        let retainedViewport = (resetToTop && !isActive) || (shouldRestoreAfterListApply && !resetToTop) ? viewportSnapshot() : nil
         var focus = previousOffset
 
+        display(targetResult, replacing: resetToTop)
         if resetToTop {
-            dataUpdateLock.lock()
-            patchResult = targetResult
-            reloadData()
-            dataUpdateLock.unlock()
-            focus.y = -adjustedContentInset.top
+            focus.y = -scrollView.adjustedContentInset.top
             guider?.setCountMax(0)
             guider?.dismiss()
-        } else {
-            diffableUpdate(toTarget: targetResult)
         }
 
         if insertContentHeight {
-            let newHeight = contentSize.height
-            let diff = newHeight - previousHeight
-            focus.y += diff
+            if !usesList { focus.y += scrollView.contentSize.height - previousHeight }
 
             let currentNotes = targetResult
                 .context
@@ -195,9 +159,9 @@ extension TimelineTableView {
 
         if let retainedViewport {
             restoreViewport(retainedViewport)
-        } else if focus != previousOffset {
+        } else if resetToTop || focus != previousOffset {
             print("[*] timeline table view move content offset \(previousOffset.y) -> \(focus.y)")
-            setContentOffset(focus, animated: false)
+            scrollView.setContentOffset(focus, animated: false)
         }
     }
 
