@@ -21,9 +21,13 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     private var selectedEndpoint: Endpoint?
     private var pages: [Endpoint: FeedPage] = [:]
     private var laidOutSize: CGSize = .zero
+    private var laidOutInsets: UIEdgeInsets = .zero
     private var laidOutDirection: UIUserInterfaceLayoutDirection?
     private var isShowing = false
     private var swipeInProgress = false
+    private var swipeSettlementTimer: Timer?
+    private var needsEndpointUpdate = false
+    private var needsSelectionReveal = false
 
     private var headerOffset: CGFloat = 0
     private var previousScrollPosition: CGFloat?
@@ -38,6 +42,8 @@ class TimelineController: ViewController, UIScrollViewDelegate {
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
+
+    deinit { swipeSettlementTimer?.invalidate() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -115,20 +121,29 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     private func setShowing(_ showing: Bool) {
         guard isShowing != showing else { return }
         isShowing = showing
-        if showing { updateEndpoints() } else { updatePageActivity() }
+        if showing {
+            updateEndpoints()
+        } else {
+            updatePageActivity()
+            if swipeInProgress {
+                endSwipe()
+                positionPager(animated: false)
+            }
+        }
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        guard !swipeInProgress else { return }
         let size = pager.bounds.size
         let direction = view.effectiveUserInterfaceLayoutDirection
+        let insets = pageInsets
         let hasChanged = laidOutSize != size || laidOutDirection != direction
-        layoutPages()
+        if hasChanged || laidOutInsets != insets { layoutPages() }
         applyHeaderOffset()
-        if hasChanged {
-            laidOutSize = size
-            laidOutDirection = direction
-            positionPager(animated: false)
+        if hasChanged { positionPager(animated: false) }
+        if hasChanged || needsSelectionReveal {
+            needsSelectionReveal = false
             tabStrip.revealSelection(selectedEndpoint, animated: false)
         }
     }
@@ -136,17 +151,25 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
-            laidOutDirection = nil // Also reveal the selected button if the tab strip starts overflowing.
+            // Also reveal the selected button if the tab strip starts overflowing.
+            needsSelectionReveal = true
+            viewIfLoaded?.setNeedsLayout()
         }
     }
 
     private func updateEndpoints() {
+        guard !swipeInProgress else {
+            needsEndpointUpdate = true
+            return
+        }
+        needsEndpointUpdate = false
         let available = source?.availableTimelineEndpoints ?? []
         if available != endpoints {
             endpoints = available
             tabStrip.setEndpoints(endpoints)
             pager.isScrollEnabled = endpoints.count > 1
             layoutPages()
+            // A retained selection can have a new index even when size and direction are unchanged.
             positionPager(animated: false)
         }
         emptyLabel.isHidden = !endpoints.isEmpty
@@ -155,6 +178,8 @@ class TimelineController: ViewController, UIScrollViewDelegate {
 
     private func select(_ endpoint: Endpoint?, animated: Bool) {
         if let endpoint, !endpoints.contains(endpoint) { return }
+        let interruptedSwipe = swipeInProgress
+        if interruptedSwipe { endSwipe() }
         let changed = selectedEndpoint != endpoint
         if changed { previousScrollPosition = nil }
         selectedEndpoint = endpoint
@@ -163,12 +188,28 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         if changed, let table { updateHeader(for: table) }
         if changed {
             tabStrip.updateSelection(endpoint, animated: animated)
-            positionPager(animated: animated && !UIAccessibility.isReduceMotionEnabled)
+            positionPager(animated: animated && !interruptedSwipe && !UIAccessibility.isReduceMotionEnabled)
         } else {
             // The strip can have new buttons even when the selected endpoint stays the same.
             tabStrip.updateSelection(endpoint, animated: false)
         }
-        if isShowing, let endpoint { source?.selectTimeline(endpoint) }
+        if interruptedSwipe, !changed { positionPager(animated: false) }
+        if isShowing, let endpoint, let source {
+            source.selectTimeline(endpoint)
+            // If a server capability changed during the swipe, stage the new neighbors after reconciliation.
+            if source.availableTimelineEndpoints == endpoints { prepareNeighbors(of: endpoint) }
+        }
+        if interruptedSwipe, needsEndpointUpdate { updateEndpoints() }
+    }
+
+    private func prepareNeighbors(of endpoint: Endpoint) {
+        let order = visualEndpoints
+        guard let index = order.firstIndex(of: endpoint) else { return }
+        for neighborIndex in [index - 1, index + 1] {
+            guard let neighbor = order[safe: neighborIndex], let page = preparePage(for: neighbor) else { continue }
+            page.table.prepareStoredViewport()
+            page.table.timeline.requestWarmupIfNeeded()
+        }
     }
 
     private func updatePageActivity() {
@@ -202,13 +243,23 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         }
         pages[endpoint] = page
         pager.addSubview(page)
-        layoutPages()
+        if let index = visualEndpoints.firstIndex(of: endpoint) {
+            layoutPage(page, at: index, size: pager.bounds.size, insets: pageInsets)
+        }
         return page
+    }
+
+    private var pageInsets: UIEdgeInsets {
+        UIEdgeInsets(top: tabHeader.bounds.height, left: 0, bottom: view.safeAreaInsets.bottom, right: 0)
     }
 
     private func layoutPages() {
         let size = pager.bounds.size
         let order = visualEndpoints
+        let insets = pageInsets
+        laidOutSize = size
+        laidOutDirection = view.effectiveUserInterfaceLayoutDirection
+        laidOutInsets = insets
         let contentSize = CGSize(width: size.width * CGFloat(order.count), height: size.height)
         if pager.contentSize != contentSize { pager.contentSize = contentSize }
         for (endpoint, page) in pages {
@@ -217,9 +268,16 @@ class TimelineController: ViewController, UIScrollViewDelegate {
                 continue
             }
             page.isHidden = false
-            page.frame = CGRect(x: CGFloat(index) * size.width, y: 0, width: size.width, height: size.height)
-            page.updateInsets(top: tabHeader.bounds.height, bottom: view.safeAreaInsets.bottom)
+            layoutPage(page, at: index, size: size, insets: insets)
         }
+    }
+
+    private func layoutPage(_ page: FeedPage, at index: Int, size: CGSize, insets: UIEdgeInsets) {
+        let frame = CGRect(x: CGFloat(index) * size.width, y: 0, width: size.width, height: size.height)
+        if page.frame != frame { page.frame = frame }
+        page.updateInsets(top: insets.top, bottom: insets.bottom)
+        // Give offscreen tables their real width now so they can build rows before a drag.
+        if size.width > 0 { page.layoutIfNeeded() }
     }
 
     private func updateHeader(for table: TimelineTableView) {
@@ -253,39 +311,71 @@ class TimelineController: ViewController, UIScrollViewDelegate {
 
     private func positionPager(animated: Bool) {
         guard let selectedEndpoint, let index = visualEndpoints.firstIndex(of: selectedEndpoint) else { return }
-        swipeInProgress = false
         let x = CGFloat(index) * pager.bounds.width
         // Adjacent taps slide; a distant tap jumps directly rather than passing through unvisited feeds.
         pager.setContentOffset(CGPoint(x: x, y: 0), animated: animated && abs(pager.contentOffset.x - x) <= pager.bounds.width)
     }
 
-    private func endpointAtPagerOffset() -> Endpoint? {
-        guard pager.bounds.width > 0 else { return nil }
-        return visualEndpoints[safe: Int((pager.contentOffset.x / pager.bounds.width).rounded())]
-    }
-
     func scrollViewWillBeginDragging(_: UIScrollView) {
+        stopWatchingSwipeSettlement()
+        // Both neighbors are already mounted; do not create pages or commit table reloads under the gesture.
         swipeInProgress = true
-        guard let endpoint = endpointAtPagerOffset(), let index = visualEndpoints.firstIndex(of: endpoint) else { return }
-        for neighbor in [index - 1, index + 1] {
-            if let endpoint = visualEndpoints[safe: neighbor] { _ = preparePage(for: endpoint) }
-        }
+        for page in pages.values { page.table.setPagerUpdatesDeferred(true) }
     }
 
     func scrollViewDidEndDragging(_: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate { finishSwipe() }
+        guard swipeInProgress else { return }
+        if decelerate {
+            watchSwipeSettlement()
+        } else {
+            finishSwipe()
+        }
     }
 
     func scrollViewDidEndDecelerating(_: UIScrollView) {
-        finishSwipe()
+        guard swipeInProgress else { return }
+        if pager.isTracking || pager.isDragging {
+            if !pager.isDragging { watchSwipeSettlement() }
+        } else {
+            finishSwipe()
+        }
+    }
+
+    private func watchSwipeSettlement() {
+        guard swipeSettlementTimer == nil else { return }
+        // A touch can stop deceleration without an end callback or a new horizontal drag.
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            guard let self, !pager.isTracking, !pager.isDragging, !pager.isDecelerating else { return }
+            finishSwipe()
+        }
+        swipeSettlementTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func stopWatchingSwipeSettlement() {
+        swipeSettlementTimer?.invalidate()
+        swipeSettlementTimer = nil
+    }
+
+    private func endSwipe() {
+        stopWatchingSwipeSettlement()
+        swipeInProgress = false
+        for page in pages.values { page.table.setPagerUpdatesDeferred(false) }
+        view.setNeedsLayout()
     }
 
     private func finishSwipe() {
         guard swipeInProgress else { return }
-        swipeInProgress = false
-        if let endpoint = endpointAtPagerOffset(), endpoint != selectedEndpoint {
+        let order = laidOutDirection == .rightToLeft ? Array(endpoints.reversed()) : endpoints
+        let width = laidOutSize.width
+        let endpoint = width > 0 ? order[safe: Int((pager.contentOffset.x / width).rounded())] : nil
+        endSwipe()
+        if let endpoint, endpoint != selectedEndpoint, source?.availableTimelineEndpoints.contains(endpoint) == true {
             select(endpoint, animated: false)
+        } else {
+            positionPager(animated: false)
         }
+        if needsEndpointUpdate { updateEndpoints() }
     }
 }
 

@@ -17,17 +17,15 @@ extension TimelineTableView {
         var width: CGFloat = 0
 
         let item = DispatchWorkItem {
+            guard self.canApplyPagerUpdate() else { return }
             original = self.patchResult
             width = self.bounds.width
         }
         DispatchQueue.main.asyncAndWait(execute: item)
 
-        guard var rollingBuild = original else {
-            assertionFailure()
-            return
-        }
+        guard var rollingBuild = original, width > 0 else { return }
 
-        if original?.order == Self.initialPatchOrder {
+        if rollingBuild.order == Self.initialPatchOrder {
             let upstream = timeline.obtainDataSource()
             let compile = PatchReuslt(
                 order: upstream.orderEqualAndBefore,
@@ -41,11 +39,11 @@ extension TimelineTableView {
                 reloadWithRenderOnly(source: rollingBuild, usingWidth: width)
             } else {
                 for patch in patches {
-                    kApplyPatchAndRenderWithReload(
+                    guard kApplyPatchAndRenderWithReload(
                         transactionApplyTo: &rollingBuild,
                         tableViewWidth: width,
                         patch: patch,
-                    )
+                    ) else { return }
                 }
             }
         }
@@ -55,7 +53,7 @@ extension TimelineTableView {
         transactionApplyTo patchContainer: inout PatchReuslt,
         tableViewWidth width: CGFloat,
         patch: TimelineSource.Patch,
-    ) {
+    ) -> Bool {
         assert(DispatchQueue.isCurrent(_dataBuildQueue))
 
         var insertContentHeight = false
@@ -89,15 +87,20 @@ extension TimelineTableView {
         renderQueue.asyncAndWait(execute: render)
 
         let result: PatchReuslt = patchContainer
+        var applied = false
         let item = DispatchWorkItem {
+            guard self.canApplyPagerUpdate() else { return }
             self.applyDataSource(
                 result,
                 insertContentHeight: insertContentHeight,
                 resetToTop: resetToTop,
             )
             self.didRender(usingWidth: width)
+            applied = true
         }
         DispatchQueue.main.asyncAndWait(execute: item)
+        // A skipped patch must be replayed from the last committed order, not bypassed.
+        return applied
     }
 
     func reloadWithRenderOnly(source: PatchReuslt, usingWidth width: CGFloat) {
@@ -107,6 +110,7 @@ extension TimelineTableView {
         }
         renderQueue.asyncAndWait(execute: render)
         let item = DispatchWorkItem {
+            guard self.canApplyPagerUpdate() else { return }
             if self.patchResult == source {
                 self.updateAndReconfigureVisibleCells()
             } else {

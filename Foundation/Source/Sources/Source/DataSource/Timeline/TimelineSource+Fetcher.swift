@@ -14,26 +14,40 @@ public extension TimelineSource {
     /// 最后由 buildTimeline 组装成时间线的 UI 界面
     /// 一次只能有一个刷新请求在跑
     func requestUpdate(direction: FetchDirection) {
-        enqueueUpdate(direction: direction, onlyIfInitial: false)
+        enqueueUpdate(direction: direction, intent: .explicit)
     }
 
     func requestInitialUpdateIfNeeded() {
-        enqueueUpdate(direction: .newer, onlyIfInitial: true)
+        enqueueUpdate(direction: .newer, intent: .initial)
     }
 
-    private func enqueueUpdate(direction: FetchDirection, onlyIfInitial: Bool) {
+    /// Warm a cold feed without selecting it or refreshing a usable cache.
+    func requestWarmupIfNeeded() {
+        enqueueUpdate(direction: .newer, intent: .warmup)
+    }
+
+    private enum UpdateIntent {
+        case explicit, initial, warmup
+    }
+
+    private func enqueueUpdate(direction: FetchDirection, intent: UpdateIntent) {
         guard !Thread.isMainThread else {
-            DispatchQueue.global().async { self.enqueueUpdate(direction: direction, onlyIfInitial: onlyIfInitial) }
+            DispatchQueue.global().async { self.enqueueUpdate(direction: direction, intent: intent) }
             return
         }
 
         fetcherSenderLock.lock()
         defer { fetcherSenderLock.unlock() }
-        guard ctx?.availableTimelineEndpoints.contains(endpoint) == true,
-              !onlyIfInitial || !hasRequestedInitialUpdate else { return }
-        if direction == .older, fetcherQueue.operationCount > 0 { return }
-        fetcherQueue.cancelAllOperations()
-        fetcherQueue.waitUntilAllOperationsAreFinished()
+        guard ctx?.availableTimelineEndpoints.contains(endpoint) == true else { return }
+        if intent == .explicit, direction == .newer {
+            // Pull to refresh still supersedes in-flight work on this feed.
+            fetcherQueue.cancelAllOperations()
+            fetcherQueue.waitUntilAllOperationsAreFinished()
+        } else {
+            guard fetcherQueue.operationCount == 0 else { return }
+            if intent != .explicit, hasRequestedInitialUpdate { return }
+            if intent == .warmup, !obtainDataSource().nodes.isEmpty { return }
+        }
         guard let base = collectExistsDataset() else { return }
         if direction == .newer { hasRequestedInitialUpdate = true }
         let fetcher = Fetcher(base: base, timelineSource: self, direction: direction)

@@ -19,6 +19,8 @@ class TimelineTableView: NoteTableView {
     private var pendingViewport: TimelineSource.Viewport?
     private var renderedWidth: CGFloat = 0
     private var isFetchProgressVisible = false
+    @Published private(set) var defersPagerUpdates = false
+    private var needsRenderAfterPaging = false
 
     struct PatchReuslt: Equatable {
         let order: Int
@@ -83,10 +85,28 @@ class TimelineTableView: NoteTableView {
         }
         isActive = active
         scrollsToTop = active
-        if active, let viewport = timeline.viewport, viewport.owner != viewportOwner {
-            pendingViewport = viewport
-            restorePendingViewport()
+        if active { prepareStoredViewport() }
+    }
+
+    func prepareStoredViewport() {
+        guard let viewport = timeline.viewport, viewport.owner != viewportOwner else { return }
+        pendingViewport = viewport
+        restorePendingViewport()
+    }
+
+    func setPagerUpdatesDeferred(_ deferred: Bool) {
+        guard defersPagerUpdates != deferred else { return }
+        defersPagerUpdates = deferred
+        if !deferred, needsRenderAfterPaging {
+            needsRenderAfterPaging = false
+            refreshCaller.send(true)
         }
+    }
+
+    func canApplyPagerUpdate() -> Bool {
+        guard defersPagerUpdates else { return true }
+        needsRenderAfterPaging = true
+        return false
     }
 
     func didScrollVertically() {
@@ -173,7 +193,8 @@ class TimelineTableView: NoteTableView {
         }
         let top = -adjustedContentInset.top
         let bottom = max(top, contentSize.height + adjustedContentInset.bottom - bounds.height)
-        setContentOffset(CGPoint(x: 0, y: min(max(top, offset + top), bottom)), animated: false)
+        let target = CGPoint(x: 0, y: min(max(top, offset + top), bottom))
+        if contentOffset != target { setContentOffset(target, animated: false) }
         if isActive { rememberViewport() }
     }
 }

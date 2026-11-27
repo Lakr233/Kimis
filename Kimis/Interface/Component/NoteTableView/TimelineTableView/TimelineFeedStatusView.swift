@@ -35,12 +35,14 @@ final class TimelineFeedStatusView: UIView {
         table.progressIndicator.isHidden = table.patchResult.context.isEmpty
         subscription = table.timeline.$latestFetchState
             .removeDuplicates()
-            .combineLatest(table.$patchResult.removeDuplicates())
-            // Apply after the table has committed its new rows, not from @Published's willSet.
+            .combineLatest(table.$patchResult.removeDuplicates(), table.$defersPagerUpdates)
+            // Read the committed state after @Published's willSet, and keep the overlay stable during a swipe.
             .receive(on: DispatchQueue.main)
-            .sink { [weak self, weak table] state, rows in
-                self?.update(state: state, rows: rows, hasInitialContent: hasInitialContent)
-                table?.progressIndicator.isHidden = rows.context.isEmpty
+            .sink { [weak self, weak table] _ in
+                guard let table, !table.defersPagerUpdates else { return }
+                let rows = table.patchResult
+                self?.update(state: table.timeline.latestFetchState, rows: rows, hasInitialContent: hasInitialContent)
+                table.progressIndicator.isHidden = rows.context.isEmpty
             }
     }
 
@@ -48,7 +50,13 @@ final class TimelineFeedStatusView: UIView {
     required init?(coder _: NSCoder) { fatalError() }
 
     private func update(state: TimelineSource.LatestFetchState, rows: TimelineTableView.PatchReuslt, hasInitialContent: Bool) {
-        if !rows.context.isEmpty || (hasInitialContent && rows.order == TimelineTableView.initialPatchOrder) {
+        let hasPendingContent: Bool
+        if case let .content(throughPatch) = state {
+            hasPendingContent = rows.order < throughPatch
+        } else {
+            hasPendingContent = hasInitialContent && rows.order == TimelineTableView.initialPatchOrder
+        }
+        if !rows.context.isEmpty || hasPendingContent {
             isHidden = true
             return
         }
@@ -58,9 +66,7 @@ final class TimelineFeedStatusView: UIView {
         case .loading: text = nil
         case .empty: text = L10n.text("No data")
         case .failed: text = L10n.text("Could not load timeline")
-        case .noVisibleNotes: text = L10n.text("No visible posts")
-        case let .content(throughPatch):
-            text = rows.order < throughPatch ? nil : L10n.text("No visible posts")
+        case .noVisibleNotes, .content: text = L10n.text("No visible posts")
         }
         skeleton.isHidden = text != nil
         message.text = text
