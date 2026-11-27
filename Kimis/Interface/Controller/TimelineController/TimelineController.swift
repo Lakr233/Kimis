@@ -13,6 +13,7 @@ import UIKit
 class TimelineController: ViewController, UIScrollViewDelegate {
     private typealias Endpoint = TimelineSource.Endpoint
 
+    private let tabHeader = TimelineHeader()
     private let tabStrip = TimelineTabStrip()
     private let pager = TimelinePager()
     private let emptyLabel = UILabel()
@@ -23,9 +24,9 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     private var laidOutDirection: UIUserInterfaceLayoutDirection?
     private var isShowing = false
     private var swipeInProgress = false
-    private var statusSubscription: AnyCancellable?
 
-    var feedBottomInset: CGFloat { 0 }
+    private var headerOffset: CGFloat = 0
+    private var previousScrollPosition: CGFloat?
     private var visualEndpoints: [Endpoint] {
         view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? Array(endpoints.reversed()) : endpoints
     }
@@ -41,17 +42,21 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        view.addSubview(tabStrip)
-        tabStrip.snp.makeConstraints { make in
-            make.top.leading.trailing.equalTo(view.safeAreaLayoutGuide)
-        }
-        tabStrip.onSelect = { [weak self] endpoint in self?.select(endpoint, animated: true) }
-
         view.addSubview(pager)
         pager.snp.makeConstraints { make in
-            make.top.equalTo(tabStrip.snp.bottom)
-            make.leading.trailing.bottom.equalTo(view.safeAreaLayoutGuide)
+            make.top.leading.trailing.equalTo(view.safeAreaLayoutGuide)
+            make.bottom.equalToSuperview()
         }
+
+        view.addSubview(tabHeader)
+        tabHeader.clipsToBounds = true
+        tabHeader.addSubview(tabStrip)
+        tabHeader.snp.makeConstraints { make in
+            make.top.leading.trailing.equalTo(view.safeAreaLayoutGuide)
+        }
+        tabStrip.snp.makeConstraints { make in make.edges.equalToSuperview() }
+        tabStrip.onSelect = { [weak self] endpoint in self?.select(endpoint, animated: true) }
+
         pager.delegate = self
         if let backGesture = navigationController?.interactivePopGestureRecognizer {
             pager.panGestureRecognizer.require(toFail: backGesture)
@@ -69,10 +74,10 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         let separator = UIView()
         separator.backgroundColor = .separator
         separator.isUserInteractionEnabled = false
-        view.addSubview(separator)
+        tabStrip.addSubview(separator)
         separator.snp.makeConstraints { make in
-            make.leading.trailing.equalTo(tabStrip)
-            make.top.equalTo(tabStrip.snp.bottom)
+            make.leading.trailing.equalTo(tabStrip.frameLayoutGuide)
+            make.bottom.equalTo(tabStrip.frameLayoutGuide)
             make.height.equalTo(1 / max(traitCollection.displayScale, 1))
         }
 
@@ -119,6 +124,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         let direction = view.effectiveUserInterfaceLayoutDirection
         let hasChanged = laidOutSize != size || laidOutDirection != direction
         layoutPages()
+        applyHeaderOffset()
         if hasChanged {
             laidOutSize = size
             laidOutDirection = direction
@@ -150,12 +156,13 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     private func select(_ endpoint: Endpoint?, animated: Bool) {
         if let endpoint, !endpoints.contains(endpoint) { return }
         let changed = selectedEndpoint != endpoint
+        if changed { previousScrollPosition = nil }
         selectedEndpoint = endpoint
-        if let endpoint { _ = preparePage(for: endpoint) }
+        let table = endpoint.flatMap { preparePage(for: $0)?.table }
         updatePageActivity()
+        if changed, let table { updateHeader(for: table) }
         if changed {
             tabStrip.updateSelection(endpoint, animated: animated)
-            updateStatus(for: endpoint)
             positionPager(animated: animated && !UIAccessibility.isReduceMotionEnabled)
         } else {
             // The strip can have new buttons even when the selected endpoint stays the same.
@@ -172,30 +179,20 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         }
     }
 
-    private func updateStatus(for endpoint: Endpoint?) {
-        statusSubscription = nil
-        setFeedUpdating(false)
-        guard let endpoint else { return }
-        statusSubscription = source?.timeline(for: endpoint).$updating
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] updating in
-                guard self?.selectedEndpoint == endpoint else { return }
-                self?.setFeedUpdating(updating)
-            }
-    }
-
-    func setFeedUpdating(_: Bool) {}
-
     func scrollSelectedFeedToTop() {
         guard let selectedEndpoint, let table = pages[selectedEndpoint]?.table else { return }
+        revealHeader()
         table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: true)
     }
 
     private func preparePage(for endpoint: Endpoint) -> FeedPage? {
         if let page = pages[endpoint] { return page }
         guard let source else { return nil }
-        let page = FeedPage(timeline: source.timeline(for: endpoint), bottomInset: feedBottomInset)
+        let page = FeedPage(timeline: source.timeline(for: endpoint))
+        page.table.onViewportScroll = { [weak self] table in
+            guard let self, selectedEndpoint == endpoint else { return }
+            updateHeader(for: table)
+        }
         page.accessibilityElementsHidden = true
         page.table.panGestureRecognizer.require(toFail: pager.panGestureRecognizer)
         if let backGesture = navigationController?.interactivePopGestureRecognizer {
@@ -219,7 +216,36 @@ class TimelineController: ViewController, UIScrollViewDelegate {
             }
             page.isHidden = false
             page.frame = CGRect(x: CGFloat(index) * size.width, y: 0, width: size.width, height: size.height)
+            page.updateInsets(top: tabHeader.bounds.height, bottom: view.safeAreaInsets.bottom)
         }
+    }
+
+    private func updateHeader(for table: TimelineTableView) {
+        let top = -table.adjustedContentInset.top
+        let bottom = max(top, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height)
+        let position = min(max(top, table.contentOffset.y), bottom) - top
+        defer { previousScrollPosition = position }
+        if position <= 0.5 {
+            revealHeader()
+            return
+        }
+        guard table.isDragging || table.isDecelerating, let previousScrollPosition else { return }
+        // Move the overlay, not the table or its inset, so the row under the finger stays put.
+        headerOffset = min(tabHeader.bounds.height, position, max(0, headerOffset + position - previousScrollPosition))
+        applyHeaderOffset()
+    }
+
+    private func revealHeader() {
+        headerOffset = 0
+        applyHeaderOffset()
+    }
+
+    private func applyHeaderOffset() {
+        headerOffset = min(headerOffset, tabHeader.bounds.height)
+        tabStrip.transform = CGAffineTransform(translationX: 0, y: -headerOffset)
+        let hidden = tabHeader.bounds.height > 0 && headerOffset >= tabHeader.bounds.height
+        tabHeader.accessibilityElementsHidden = hidden
+        tabHeader.isUserInteractionEnabled = !hidden
     }
 
     private func positionPager(animated: Bool) {
@@ -260,17 +286,23 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     }
 }
 
+private final class TimelineHeader: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let hit = super.hitTest(point, with: event), hit !== self else { return nil }
+        return hit
+    }
+}
+
 private final class FeedPage: UIView {
     let table: TimelineTableView
     private let guider = NoteTableView.NewItemGuider()
 
-    init(timeline: TimelineSource, bottomInset: CGFloat) {
+    init(timeline: TimelineSource) {
         table = TimelineTableView(timeline: timeline)
         super.init(frame: .zero)
         clipsToBounds = true
         addSubview(table)
         table.snp.makeConstraints { make in make.edges.equalToSuperview() }
-        table.contentInset.bottom = bottomInset
         table.guider = guider
         addSubview(guider)
     }
@@ -278,11 +310,26 @@ private final class FeedPage: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    func updateInsets(top: CGFloat, bottom: CGFloat) {
+        guard table.contentInset.top != top || table.contentInset.bottom != bottom else { return }
+        let y = table.contentOffset.y
+        let oldTop = -table.adjustedContentInset.top
+        let oldBottom = max(oldTop, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height)
+        let wasAtTop = y <= oldTop + 0.5
+        let wasAtBottom = y >= oldBottom - 0.5
+        table.contentInset = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
+        table.verticalScrollIndicatorInsets = table.contentInset
+        let newTop = -table.adjustedContentInset.top
+        let newBottom = max(newTop, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height)
+        let newY = wasAtTop ? newTop : (wasAtBottom ? newBottom : min(max(newTop, y), newBottom))
+        table.setContentOffset(CGPoint(x: 0, y: newY), animated: false)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         let inset = IH.preferredPadding(usingWidth: bounds.width)
         let size = guider.intrinsicContentSize
-        guider.frame = CGRect(x: bounds.width - size.width - inset, y: inset, width: size.width, height: size.height)
+        guider.frame = CGRect(x: bounds.width - size.width - inset, y: table.contentInset.top + inset, width: size.width, height: size.height)
     }
 }
 

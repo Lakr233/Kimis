@@ -36,6 +36,7 @@ class TimelineTableView: NoteTableView {
         set { assertionFailure() }
     }
 
+    var onViewportScroll: ((TimelineTableView) -> Void)?
     var guider: NewItemGuider?
 
     init(timeline: TimelineSource) {
@@ -81,6 +82,7 @@ class TimelineTableView: NoteTableView {
         guard isActive, window != nil else { return }
         if isDragging || isDecelerating { pendingViewport = nil }
         rememberViewport()
+        onViewportScroll?(self)
         guard isDragging || isDecelerating, !timeline.updating, !patchResult.context.isEmpty,
               contentOffset.y >= -adjustedContentInset.top else { return }
         if isDragging, panGestureRecognizer.velocity(in: self).y > 0 { return }

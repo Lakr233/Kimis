@@ -10,9 +10,6 @@ import UIKit
 class SmallTimelineController: TimelineController {
     let postButton = PostButton()
 
-    private let loadingIndicator = UIActivityIndicatorView()
-    private lazy var loadingItem = UIBarButtonItem(customView: loadingIndicator)
-
     override func viewDidLoad() {
         super.viewDidLoad()
 
@@ -22,7 +19,30 @@ class SmallTimelineController: TimelineController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
+        layoutPostButton()
+    }
+
+    func layoutPostButton() {
         let bounds = view.bounds
+        let safeArea = view.safeAreaLayoutGuide.layoutFrame
+        let railButtonSize: CGFloat = 48
+        if bounds.maxX - safeArea.maxX >= railButtonSize,
+           let tabs = tabBarController as? TabBarController,
+           let rail = tabs.rightTabRailFrame()
+        {
+            let railFrame = view.convert(rail, from: tabs.view)
+            let frame = CGRect(
+                x: railFrame.midX - railButtonSize / 2,
+                y: railFrame.minY - 12 - railButtonSize,
+                width: railButtonSize,
+                height: railButtonSize,
+            )
+            if frame.minX >= safeArea.maxX, frame.minY >= safeArea.minY, bounds.contains(frame) {
+                postButton.frame = frame
+                return
+            }
+        }
+
         let postButtonSize = CGSize(width: 62, height: 62)
         let postButtonPadding: CGFloat = 12
         postButton.frame = CGRect(
@@ -31,15 +51,5 @@ class SmallTimelineController: TimelineController {
             width: postButtonSize.width,
             height: postButtonSize.height,
         )
-    }
-
-    override func setFeedUpdating(_ updating: Bool) {
-        if updating {
-            loadingIndicator.startAnimating()
-            navigationItem.rightBarButtonItem = loadingItem
-        } else {
-            navigationItem.rightBarButtonItem = nil
-            loadingIndicator.stopAnimating()
-        }
     }
 }

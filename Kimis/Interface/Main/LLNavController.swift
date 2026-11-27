@@ -14,6 +14,7 @@ protocol LLNavControllerAttachable {
     func determineTransparentRequest() -> Bool
     func determineAccentColor() -> UIColor?
     func determineTitleShouldShow() -> Bool
+    func collapsesRootNavigationBar() -> Bool
 
     func createRightBarView() -> UIView?
     func determineRightBarWidth() -> CGFloat?
@@ -23,6 +24,7 @@ extension LLNavControllerAttachable {
     func determineTransparentRequest() -> Bool { false }
     func determineAccentColor() -> UIColor? { nil }
     func determineTitleShouldShow() -> Bool { true }
+    func collapsesRootNavigationBar() -> Bool { false }
     func createRightBarView() -> UIView? { nil }
     func determineRightBarWidth() -> CGFloat? { nil }
 }
@@ -102,6 +104,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     let rightView = UIView()
 
     let titleLineHeight: CGFloat = 50
+    private var rootHeaderCollapsed = false
     var padding = IH.preferredViewPadding()
 
     override func viewDidLoad() {
@@ -182,6 +185,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
             make.bottom.equalTo(separator.snp.top)
             make.right.equalTo(rightView.snp.left)
         }
+        updateHeaderGeometry(for: associatedNavigationController.topViewController, animated: false)
     }
 
     override func viewWillLayoutSubviews() {
@@ -202,13 +206,30 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         associatedNavigationController.popViewController(animated: true)
     }
 
-    func navigationController(_: UINavigationController, willShow _: UIViewController, animated _: Bool) {
+    func navigationController(_: UINavigationController, willShow destination: UIViewController, animated: Bool) {
         blurBackgroundColor.alpha = 1
+        updateHeaderGeometry(for: destination, animated: animated)
         updateAppearances()
     }
 
-    func navigationController(_: UINavigationController, didShow _: UIViewController, animated _: Bool) {
+    func navigationController(_: UINavigationController, didShow destination: UIViewController, animated _: Bool) {
+        updateHeaderGeometry(for: destination, animated: false)
         updateAppearances()
+    }
+
+    private func updateHeaderGeometry(for destination: UIViewController?, animated: Bool) {
+        let collapsed = destination === viewControllers.first &&
+            (destination as? LLNavControllerAttachable)?.collapsesRootNavigationBar() == true
+        guard rootHeaderCollapsed != collapsed else { return }
+        rootHeaderCollapsed = collapsed
+        titleContainer.snp.updateConstraints { make in
+            make.height.equalTo(collapsed ? 0 : titleLineHeight)
+        }
+        if animated, let coordinator = associatedNavigationController.transitionCoordinator,
+           coordinator.animate(alongsideTransition: { [weak self] _ in self?.view.layoutIfNeeded() }, completion: nil) {
+            return
+        }
+        view.layoutIfNeeded()
     }
 
     private let queue = DispatchQueue(label: "wiki.qaq.\(#file).updateAppearances")
@@ -310,8 +331,12 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         withUIKitAnimation { [self] in
             titleLabel.text = request.title
             titleLabel.alpha = request.transparentTitle ? 0 : 1
-            blurBackground.alpha = request.transparentBackground ? 0 : 1
-            separator.alpha = request.transparentBackground ? 0 : 1
+            let hideBackground = request.transparentBackground || rootHeaderCollapsed
+            blurBackground.alpha = hideBackground ? 0 : 1
+            blurBackgroundColor.isHidden = rootHeaderCollapsed
+            separator.alpha = hideBackground ? 0 : 1
+            titleContainer.isHidden = rootHeaderCollapsed
+            rightView.isHidden = rootHeaderCollapsed
             backButton.tintColor = request.accentColor
             titleLabel.textColor = request.accentColor
             backButton.isUserInteractionEnabled = request.backButtonWidth > 0

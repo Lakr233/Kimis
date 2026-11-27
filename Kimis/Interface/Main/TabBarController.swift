@@ -68,6 +68,42 @@ class TabBarController: UITabBarController {
             .store(in: &cancellable)
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let navigation = selectedViewController as? UINavigationController
+        // The system may finish laying out the tab rail after the timeline's own layout pass.
+        (navigation?.topViewController as? SmallTimelineController)?.layoutPostButton()
+    }
+
+    func rightTabRailFrame() -> CGRect? {
+        guard #available(iOS 27.1, *),
+              traitCollection.userInterfaceIdiom == .phone,
+              traitCollection.horizontalSizeClass == .compact,
+              let window = view.window
+        else { return nil }
+
+        func isRightRail(_ frame: CGRect) -> Bool {
+            !frame.isEmpty && frame.height > frame.width
+                && frame.midX > view.bounds.midX && frame.maxX <= view.bounds.maxX
+        }
+
+        // When UIKit hosts the tabs in the shared vertical bar, the UITabBar itself
+        // may not describe the visible pill. Use the same tab-item views as the tap animation.
+        let itemFrames = tabBar.items?.compactMap { item -> CGRect? in
+            guard let itemView = item.value(forKey: "_view") as? UIView,
+                  itemView.window === window, !itemView.isHidden, !itemView.bounds.isEmpty
+            else { return nil }
+            return itemView.convert(itemView.bounds, to: view)
+        } ?? []
+        let itemRail = itemFrames.reduce(CGRect.null) { $0.union($1) }
+        if itemFrames.count > 1, isRightRail(itemRail) {
+            return itemRail
+        }
+
+        let barFrame = tabBar.convert(tabBar.bounds, to: view)
+        return tabBar.window === window && !tabBar.isHidden && isRightRail(barFrame) ? barFrame : nil
+    }
+
     override func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
         guard let index = tabBar.items?.firstIndex(of: item) else {
             #if DEBUG
@@ -137,7 +173,17 @@ class TabBarController: UITabBarController {
     }
 }
 
-private class NoTitleNavController: UINavigationController {
+private class NoTitleNavController: UINavigationController, UINavigationControllerDelegate {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        delegate = self
+        setNavigationBarHidden(topViewController is SmallTimelineController, animated: false)
+    }
+
+    func navigationController(_: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
+        setNavigationBarHidden(viewController is SmallTimelineController, animated: animated)
+    }
+
     override var title: String? {
         set {}
         get { nil }
