@@ -94,7 +94,9 @@ class BookmarkController: ViewController {
     }
 }
 
-extension BookmarkController: LLNavControllerAttachable {
+extension BookmarkController: LLNavControllerAttachable, LLNavScrollableRoot {
+    var rootHeaderScrollView: UIScrollView { tableView }
+
     func createRightBarView() -> UIView? {
         let view = UIView()
         let indicator = UIActivityIndicatorView()

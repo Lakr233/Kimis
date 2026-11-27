@@ -29,6 +29,12 @@ extension LLNavControllerAttachable {
     func determineRightBarWidth() -> CGFloat? { nil }
 }
 
+// Only opt in list roots: pushed pages must keep their custom back button visible.
+@MainActor
+protocol LLNavScrollableRoot: AnyObject {
+    var rootHeaderScrollView: UIScrollView { get }
+}
+
 class LLNavController: ViewController, UINavigationControllerDelegate {
     let associatedNavigationController: UINavigationController
 
@@ -106,7 +112,13 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     let titleLineHeight: CGFloat = 50
     private var rootHeaderCollapsed = false
     private lazy var navigationTopBelowHeader = associatedNavigationController.view.topAnchor.constraint(equalTo: separator.bottomAnchor)
+    private lazy var navigationTopAtSafeArea = associatedNavigationController.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
     private lazy var navigationTopAtEdge = associatedNavigationController.view.topAnchor.constraint(equalTo: view.topAnchor)
+    private var scrollHeaderHeight: NSLayoutConstraint?
+    private var scrollObservation: NSKeyValueObservation?
+    private var scrollHeaderActive = false
+    private var scrollHeaderOffset: CGFloat = 0
+    private var previousScrollPosition: CGFloat?
     var padding = IH.preferredViewPadding()
 
     override func viewDidLoad() {
@@ -121,8 +133,26 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
         view.addSubview(blurBackgroundColor)
         view.addSubview(blurBackground)
-        view.addSubview(titleContainer)
-        view.addSubview(rightView)
+        let scrollableRoot = viewControllers.first as? LLNavScrollableRoot
+        let titleHost: UIView
+        if scrollableRoot != nil {
+            // Clip title controls at the safe-area edge without moving the status-area backdrop.
+            let clipView = UIView()
+            clipView.clipsToBounds = true
+            view.addSubview(clipView)
+            clipView.snp.makeConstraints { make in
+                make.top.equalTo(view.safeAreaLayoutGuide)
+                make.left.right.equalToSuperview()
+            }
+            let height = clipView.heightAnchor.constraint(equalToConstant: titleLineHeight)
+            height.isActive = true
+            scrollHeaderHeight = height
+            titleHost = clipView
+        } else {
+            titleHost = view
+        }
+        titleHost.addSubview(titleContainer)
+        titleHost.addSubview(rightView)
         view.addSubview(separator)
         view.addSubview(dragableArea)
         titleContainer.addSubview(titleLabel)
@@ -145,7 +175,11 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         }
 
         titleContainer.snp.makeConstraints { make in
-            make.top.equalTo(view.safeAreaLayoutGuide)
+            if scrollableRoot != nil {
+                make.bottom.equalToSuperview()
+            } else {
+                make.top.equalTo(view.safeAreaLayoutGuide)
+            }
             make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
             make.height.equalTo(titleLineHeight)
         }
@@ -184,10 +218,24 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         dragableArea.snp.makeConstraints { make in
             make.left.equalTo(backButton.snp.right)
             make.top.equalToSuperview()
-            make.bottom.equalTo(separator.snp.top)
+            if scrollableRoot != nil {
+                make.bottom.equalTo(titleHost.snp.bottom)
+            } else {
+                make.bottom.equalTo(separator.snp.top)
+            }
             make.right.equalTo(rightView.snp.left)
         }
         updateHeaderGeometry(for: associatedNavigationController.topViewController, animated: false)
+        if let scrollableRoot {
+            viewControllers.first?.loadViewIfNeeded()
+            observeRootScrollView(scrollableRoot.rootHeaderScrollView)
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(voiceOverStatusChanged),
+                name: UIAccessibility.voiceOverStatusDidChangeNotification,
+                object: nil,
+            )
+        }
     }
 
     override func viewWillLayoutSubviews() {
@@ -221,10 +269,14 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     }
 
     private func updateHeaderGeometry(for destination: UIViewController?, animated: Bool) {
-        let collapsed = destination === viewControllers.first &&
-            (destination as? LLNavControllerAttachable)?.collapsesRootNavigationBar() == true
-        guard rootHeaderCollapsed != collapsed else { return }
+        let isRoot = destination === viewControllers.first
+        let collapsed = isRoot && (destination as? LLNavControllerAttachable)?.collapsesRootNavigationBar() == true
+        let scrolls = isRoot && scrollHeaderHeight != nil
+        guard rootHeaderCollapsed != collapsed || scrollHeaderActive != scrolls else { return }
         rootHeaderCollapsed = collapsed
+        scrollHeaderActive = scrolls
+        previousScrollPosition = nil
+        setScrollHeaderOffset(0)
         titleContainer.snp.updateConstraints { make in
             make.height.equalTo(collapsed ? 0 : titleLineHeight)
         }
@@ -245,15 +297,64 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         } else {
             extendsToTop = false
         }
-        guard navigationTopAtEdge.isActive != extendsToTop else { return }
-        if extendsToTop {
-            navigationTopBelowHeader.isActive = false
-            navigationTopAtEdge.isActive = true
+        let top = if extendsToTop {
+            navigationTopAtEdge
+        } else if scrollHeaderActive {
+            navigationTopAtSafeArea
         } else {
-            navigationTopAtEdge.isActive = false
-            navigationTopBelowHeader.isActive = true
+            navigationTopBelowHeader
         }
+        guard !top.isActive else { return }
+        NSLayoutConstraint.deactivate([navigationTopBelowHeader, navigationTopAtEdge, navigationTopAtSafeArea])
+        top.isActive = true
         dragableArea.isUserInteractionEnabled = !extendsToTop
+    }
+
+    private func observeRootScrollView(_ scrollView: UIScrollView) {
+        // Reserve the expanded header once. Scrolling only moves the overlay; the list's
+        // viewport, scroll anchor and pull-to-refresh inset stay unchanged.
+        let top = scrollView.adjustedContentInset.top
+        let offset = scrollView.contentOffset
+        let headerInset = titleLineHeight + 0.5 // Include the separator below the title.
+        scrollView.contentInset.top += headerInset
+        scrollView.verticalScrollIndicatorInsets.top += headerInset
+        let y = offset.y + top - scrollView.adjustedContentInset.top
+        scrollView.setContentOffset(CGPoint(x: offset.x, y: y), animated: false)
+
+        scrollObservation = scrollView.observe(\.contentOffset, options: [.initial, .new]) { [weak self] scrollView, _ in
+            self?.updateScrollHeader(for: scrollView)
+        }
+    }
+
+    private func updateScrollHeader(for scrollView: UIScrollView) {
+        guard scrollHeaderActive else { return }
+        let top = -scrollView.adjustedContentInset.top
+        let bottom = max(top, scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - scrollView.bounds.height)
+        let position = min(max(top, scrollView.contentOffset.y), bottom) - top
+        defer { previousScrollPosition = position }
+
+        if position <= 0.5 || UIAccessibility.isVoiceOverRunning {
+            setScrollHeaderOffset(0)
+        } else if (scrollView.isDragging || scrollView.isDecelerating), let previousScrollPosition {
+            setScrollHeaderOffset(min(titleLineHeight, position, max(0, scrollHeaderOffset + position - previousScrollPosition)))
+        } else if scrollHeaderOffset > position {
+            setScrollHeaderOffset(position)
+        }
+    }
+
+    private func setScrollHeaderOffset(_ offset: CGFloat) {
+        guard let scrollHeaderHeight, scrollHeaderOffset != offset else { return }
+        scrollHeaderOffset = offset
+        scrollHeaderHeight.constant = titleLineHeight - offset
+        let hidden = offset >= titleLineHeight
+        separator.isHidden = hidden
+        titleContainer.superview?.accessibilityElementsHidden = hidden
+        titleContainer.superview?.isUserInteractionEnabled = !hidden
+    }
+
+    @objc private func voiceOverStatusChanged(_: Notification) {
+        // Keep title-bar actions reachable when navigation is driven by VoiceOver.
+        if UIAccessibility.isVoiceOverRunning { setScrollHeaderOffset(0) }
     }
 
     private let queue = DispatchQueue(label: "wiki.qaq.\(#file).updateAppearances")

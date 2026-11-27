@@ -51,7 +51,9 @@ class HashtagTrendController: ViewController {
     }
 }
 
-extension HashtagTrendController: LLNavControllerAttachable {
+extension HashtagTrendController: LLNavControllerAttachable, LLNavScrollableRoot {
+    var rootHeaderScrollView: UIScrollView { trendingList.scrollView }
+
     func createRightBarView() -> UIView? {
         @DefaultButton(icon: .fluent(.search_filled))
         var button: UIButton

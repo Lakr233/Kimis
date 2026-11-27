@@ -8,7 +8,9 @@
 import Combine
 import UIKit
 
-class LargeNotificationController: NotificationController, LLNavControllerAttachable {
+class LargeNotificationController: NotificationController, LLNavControllerAttachable, LLNavScrollableRoot {
+    var rootHeaderScrollView: UIScrollView { tableView }
+
     let indicator = UIActivityIndicatorView()
 
     @DefaultButton(icon: .fluent(.checkmark_filled))
