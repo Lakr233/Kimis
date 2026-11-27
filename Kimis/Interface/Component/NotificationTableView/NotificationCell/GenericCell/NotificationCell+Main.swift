@@ -23,6 +23,8 @@ extension NotificationCell {
         let mainTextView = TextView(editable: false, selectable: false, disableLink: false)
         let footerTextView = TextView(editable: false, selectable: false, disableLink: false)
 
+        private let compactLabel = UILabel()
+
         override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
             super.init(style: style, reuseIdentifier: reuseIdentifier)
 
@@ -43,6 +45,11 @@ extension NotificationCell {
             titleTextView.textContainer.maximumNumberOfLines = Self.titleLineLimit
             mainTextView.textContainer.maximumNumberOfLines = Self.descriptionLineLimit
 
+            compactLabel.numberOfLines = 1
+            compactLabel.lineBreakMode = .byTruncatingTail
+            compactLabel.textColor = .systemBlackAndWhite
+            compactLabel.isHidden = true
+
             avatarButton.addTarget(self, action: #selector(avatarButtonTapped), for: .touchUpInside)
 
             unreadTintView.backgroundColor = .systemPink
@@ -50,7 +57,7 @@ extension NotificationCell {
             let views: [UIView] = [
                 actionView, reactionImageView, reactionLabel,
                 avatarView, avatarButton, titleTextView,
-                mainTextView, footerTextView,
+                mainTextView, footerTextView, compactLabel,
                 unreadTintView,
             ]
             container.addSubviews(views)
@@ -66,6 +73,7 @@ extension NotificationCell {
                 avatarButton.frame = avatarView.frame
                 titleTextView.frame = snapshot.titleTextViewRect
                 mainTextView.frame = snapshot.mainTextViewRect
+                compactLabel.frame = snapshot.mainTextViewRect
                 footerTextView.frame = snapshot.footerTextViewRect
                 unreadTintView.frame = snapshot.unreadTintViewRect
             } else {
@@ -75,6 +83,7 @@ extension NotificationCell {
                 avatarButton.frame = .zero
                 titleTextView.frame = .zero
                 mainTextView.frame = .zero
+                compactLabel.frame = .zero
                 footerTextView.frame = .zero
                 unreadTintView.frame = .zero
             }
@@ -92,6 +101,9 @@ extension NotificationCell {
             titleTextView.attributedText = nil
             mainTextView.attributedText = nil
             footerTextView.attributedText = nil
+            compactLabel.text = nil
+            compactLabel.accessibilityLabel = nil
+            compactLabel.isHidden = true
             actionView.isHidden = true
             reactionLabel.isHidden = true
             reactionImageView.isHidden = true
@@ -103,6 +115,25 @@ extension NotificationCell {
             unreadTintView.isHidden = context.read
 
             if let snapshot = context.snapshot as? Snapshot {
+                let compact = snapshot.compactLine
+                compactLabel.isHidden = compact == nil
+                titleTextView.isHidden = compact != nil
+                mainTextView.isHidden = compact != nil
+                footerTextView.isHidden = compact != nil
+                if let compact {
+                    compactLabel.font = compact.font
+                    compactLabel.text = "\(compact.emoji) \(compact.text)"
+                    compactLabel.accessibilityLabel = compact.text
+                    avatarView.loadImage(with: nil)
+                    reactionImageView.loadImage(with: nil)
+                    avatarView.isHidden = true
+                    avatarButton.isHidden = true
+                    actionView.isHidden = true
+                    reactionLabel.isHidden = true
+                    reactionImageView.isHidden = true
+                    return
+                }
+
                 avatarView.loadImage(with: snapshot.avatarImage)
                 titleTextView.attributedText = snapshot.titleText
                 mainTextView.attributedText = snapshot.mainText
@@ -146,6 +177,12 @@ extension NotificationCell {
 
 extension NotificationCell.MainCell {
     class Snapshot: AnySnapshot {
+        struct CompactLine: Hashable {
+            let emoji: String
+            let text: String
+            let font: UIFont
+        }
+
         var id: UUID = .init()
 
         var renderHint: Any?
@@ -164,6 +201,7 @@ extension NotificationCell.MainCell {
         var footerText: NSMutableAttributedString = .init()
         var footerTextViewRect: CGRect = .zero
         var unreadTintViewRect: CGRect = .zero
+        var compactLine: CompactLine?
 
         func hash(into hasher: inout Hasher) {
             hasher.combine(width)
@@ -179,6 +217,7 @@ extension NotificationCell.MainCell {
             hasher.combine(footerText)
             hasher.combine(footerTextViewRect)
             hasher.combine(unreadTintViewRect)
+            hasher.combine(compactLine)
         }
     }
 }
@@ -187,15 +226,17 @@ extension NotificationCell.MainCell.Snapshot {
     struct RenderHint {
         let row: RemoteNotification.ListRow
         weak var source: Source?
+        let contentSizeCategory: UIContentSizeCategory
     }
 
-    convenience init(usingWidth width: CGFloat, rendering row: RemoteNotification.ListRow, source: Source?) {
+    convenience init(
+        usingWidth width: CGFloat,
+        rendering row: RemoteNotification.ListRow,
+        source: Source?,
+        contentSizeCategory: UIContentSizeCategory,
+    ) {
         self.init()
-        render(usingWidth: width, rendering: row, source: source)
-    }
-
-    func render(usingWidth width: CGFloat, rendering row: RemoteNotification.ListRow, source: Source?) {
-        renderHint = RenderHint(row: row, source: source)
+        renderHint = RenderHint(row: row, source: source, contentSizeCategory: contentSizeCategory)
         render(usingWidth: width)
     }
 
@@ -217,6 +258,37 @@ extension NotificationCell.MainCell.Snapshot {
         let avatarSize = CGSize(width: avatarR, height: avatarR)
         let horizontalSpacing: CGFloat = 8
         let verticalSpacing: CGFloat = 8
+        let unreadSize: CGFloat = 12
+        let user = notification.actor(in: source)
+
+        // Preserve client groups and actor-backed rows even when the actor isn't cached.
+        if hint.row.count == 1, notification.actorId == nil, user == nil {
+            let text = hint.row.messageLines
+                .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+                .filter { !$0.isEmpty }
+                .joined(separator: " / ")
+            let baseSize = CGFloat(AppConfig.current.defaultNoteFontSize) + IH.preferredFontSizeOffset(usingWidth: width)
+            let font = UIFontMetrics(forTextStyle: .body).scaledFont(
+                for: .systemFont(ofSize: baseSize),
+                compatibleWith: UITraitCollection(preferredContentSizeCategory: hint.contentSizeCategory),
+            )
+            compactLine = CompactLine(emoji: notification.type.compactEmoji, text: text, font: font)
+            mainTextViewRect = CGRect(
+                x: padding,
+                y: padding,
+                width: max(0, width - 2 * padding - horizontalSpacing - unreadSize),
+                height: max(tintSize.height, ceil(font.lineHeight)),
+            )
+            unreadTintViewRect = CGRect(
+                x: width - padding - unreadSize,
+                y: mainTextViewRect.midY - unreadSize / 2,
+                width: unreadSize,
+                height: unreadSize,
+            )
+            self.width = width
+            height = mainTextViewRect.maxY + padding
+            return
+        }
 
         let textParser: TextParser = {
             let parser = TextParser()
@@ -244,7 +316,7 @@ extension NotificationCell.MainCell.Snapshot {
         var avatarViewRect: CGRect = .zero
         var titleText: NSMutableAttributedString = .init()
         var titleViewRect: CGRect = .zero
-        if let user = notification.actor(in: source) {
+        if let user {
             avatarImage = MKImageView.Request(
                 url: user.avatarUrl,
                 blurHash: user.avatarBlurHash,
@@ -314,7 +386,6 @@ extension NotificationCell.MainCell.Snapshot {
             height: footerTextHeight,
         )
 
-        let unreadSize: CGFloat = 12
         let unreadTintViewRect = CGRect(
             x: actionImageRect.center.x - unreadSize / 2,
             y: actionImageRect.maxY + verticalSpacing,
@@ -353,5 +424,6 @@ extension NotificationCell.MainCell.Snapshot {
         footerText = .init()
         footerTextViewRect = .zero
         unreadTintViewRect = .zero
+        compactLine = nil
     }
 }

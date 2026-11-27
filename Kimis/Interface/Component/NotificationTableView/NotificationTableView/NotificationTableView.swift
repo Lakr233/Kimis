@@ -44,6 +44,13 @@ class NotificationTableView: TableView {
         }
     }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            refreshCaller.send(true)
+        }
+    }
+
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
@@ -63,9 +70,10 @@ class NotificationTableView: TableView {
 
     func renderVisibleCellAndUpdate() {
         let visibleIndexPaths = indexPathsForVisibleRows ?? []
+        let contentSizeCategory = traitCollection.preferredContentSizeCategory
         for indexPath in visibleIndexPaths {
             let context = retainContext(atIndexPath: indexPath)
-            context?.renderLayout(usingWidth: bounds.width, source: source)
+            context?.renderLayout(usingWidth: bounds.width, source: source, contentSizeCategory: contentSizeCategory)
         }
         beginUpdates()
         for indexPath in visibleIndexPaths {

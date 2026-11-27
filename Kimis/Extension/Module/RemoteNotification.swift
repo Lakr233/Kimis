@@ -39,6 +39,30 @@ extension RemoteNotification.Kind {
         }
     }
 
+    var compactEmoji: String {
+        switch self {
+        case .note: "📝"
+        case .follow, .receiveFollowRequest: "👤"
+        case .mention: "📣"
+        case .reply: "↩️"
+        case .renote, .groupedRenote: "🔁"
+        case .quote: "💬"
+        case .reaction, .groupedReaction: "❤️"
+        case .pollVote, .pollEnded: "📊"
+        case .followRequestAccepted: "✅"
+        case .groupInvited, .chatRoomInvitationReceived: "✉️"
+        case .app: "📱"
+        case .scheduledNotePosted: "📤"
+        case .scheduledNotePostFailed: "⚠️"
+        case .roleAssigned: "🛡️"
+        case .achievementEarned: "🏆"
+        case .exportCompleted: "📦"
+        case .login: "🔐"
+        case .createToken: "🔑"
+        case .test, .unknown: "🔔"
+        }
+    }
+
     var title: String {
         switch self {
         case .note: "New note"

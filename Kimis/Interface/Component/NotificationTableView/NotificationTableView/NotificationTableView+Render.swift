@@ -8,11 +8,17 @@
 import UIKit
 
 extension NotificationTableView {
-    func requestRenderUpdate(target: [RemoteNotification], readAllBefore: Date = Date(timeIntervalSince1970: 0), width: CGFloat, ticket: UUID) {
+    func requestRenderUpdate(
+        target: [RemoteNotification],
+        readAllBefore: Date = Date(timeIntervalSince1970: 0),
+        width: CGFloat,
+        contentSizeCategory: UIContentSizeCategory,
+        ticket: UUID,
+    ) {
         let build = Self.translate(notifications: target, readAllBefore: readAllBefore) { [weak source] wrapperId in
             source?.notes.retain(wrapperId)?.renoteId
         }
-        build.forEach { $0.renderLayout(usingWidth: width, source: source) }
+        build.forEach { $0.renderLayout(usingWidth: width, source: source, contentSizeCategory: contentSizeCategory) }
         withMainActor {
             self.requestReload(toTarget: build, ticket: ticket)
         }

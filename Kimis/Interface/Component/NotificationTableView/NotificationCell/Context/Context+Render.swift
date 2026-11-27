@@ -5,11 +5,11 @@
 //  Created by Lakr Aream on 2022/11/30.
 //
 
-import Foundation
 import Source
+import UIKit
 
 extension NotificationCell.Context {
-    func renderLayout(usingWidth width: CGFloat, source: Source?) {
+    func renderLayout(usingWidth width: CGFloat, source: Source?, contentSizeCategory: UIContentSizeCategory) {
         // this is not thread safe impl, setting snapshot = nil may result empty cell
         let containerWidth = IH.containerWidth(usingWidth: width)
         switch kind {
@@ -19,6 +19,7 @@ extension NotificationCell.Context {
                     usingWidth: containerWidth,
                     rendering: row,
                     source: source,
+                    contentSizeCategory: contentSizeCategory,
                 )
                 cellHeight = snapshot.height
                 self.snapshot = snapshot

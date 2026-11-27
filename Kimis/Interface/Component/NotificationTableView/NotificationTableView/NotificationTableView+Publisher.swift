@@ -26,12 +26,14 @@ extension NotificationTableView {
         .sink { [weak self] value in
             guard let self else { return }
             let ticket = UUID()
+            let contentSizeCategory = traitCollection.preferredContentSizeCategory
             renderTicket = ticket
             renderQueue.async {
                 self.requestRenderUpdate(
                     target: value.0,
                     readAllBefore: value.1,
                     width: value.2,
+                    contentSizeCategory: contentSizeCategory,
                     ticket: ticket,
                 )
             }
