@@ -22,7 +22,31 @@ public class RemoteNotification: Codable, Identifiable, Hashable, Equatable {
     public let noteId: String?
     public let reaction: String?
 
-    public init(notificationId: String, createdAt: Date, isRead: Bool = false, type: RemoteNotification.Kind, userId: String? = nil, noteId: String? = nil, reaction: String? = nil) {
+    /// Supplemental content is only for the signed-in notification list, not system banners.
+    public let details: Details?
+
+    public struct Details: Codable, Hashable {
+        public let title: String?
+        public let body: String?
+        public let participantCount: Int?
+
+        public init(title: String? = nil, body: String? = nil, participantCount: Int? = nil) {
+            self.title = title
+            self.body = body
+            self.participantCount = participantCount
+        }
+    }
+
+    public init(
+        notificationId: String,
+        createdAt: Date,
+        isRead: Bool = false,
+        type: Kind,
+        userId: String? = nil,
+        noteId: String? = nil,
+        reaction: String? = nil,
+        details: Details? = nil,
+    ) {
         self.notificationId = notificationId
         self.createdAt = createdAt
         self.isRead = isRead
@@ -30,6 +54,7 @@ public class RemoteNotification: Codable, Identifiable, Hashable, Equatable {
         self.userId = userId
         self.noteId = noteId
         self.reaction = reaction
+        self.details = details
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -40,15 +65,29 @@ public class RemoteNotification: Codable, Identifiable, Hashable, Equatable {
         hasher.combine(userId)
         hasher.combine(noteId)
         hasher.combine(reaction)
+        hasher.combine(details)
     }
 
     public static func == (lhs: RemoteNotification, rhs: RemoteNotification) -> Bool {
-        lhs.hashValue == rhs.hashValue
+        lhs.notificationId == rhs.notificationId && lhs.createdAt == rhs.createdAt && lhs.isRead == rhs.isRead
+            && lhs.type == rhs.type && lhs.userId == rhs.userId && lhs.noteId == rhs.noteId
+            && lhs.reaction == rhs.reaction && lhs.details == rhs.details
+    }
+
+    public var actorId: String? {
+        guard type.hasActor, let userId, !userId.isEmpty else { return nil }
+        return userId
+    }
+
+    public var targetNoteId: String? {
+        guard type.hasNote, let noteId, !noteId.isEmpty else { return nil }
+        return noteId
     }
 }
 
 public extension RemoteNotification {
     enum Kind: String, Codable {
+        case note
         case follow
         case mention
         case reply
@@ -57,11 +96,47 @@ public extension RemoteNotification {
         case reaction
         case pollVote
         case pollEnded
+        case scheduledNotePosted
+        case scheduledNotePostFailed
         case receiveFollowRequest
         case followRequestAccepted
         case groupInvited
+        case roleAssigned
+        case chatRoomInvitationReceived
+        case exportCompleted
+        case login
+        case createToken
         case app
+        case achievementEarned
+        case test
+        case groupedReaction = "reaction:grouped"
+        case groupedRenote = "renote:grouped"
 
         case unknown
+
+        public init(from decoder: Decoder) throws {
+            let rawType = try decoder.singleValueContainer().decode(String.self)
+            self = Self(rawValue: rawType) ?? .unknown
+        }
+
+        public var hasActor: Bool {
+            switch self {
+            case .note, .follow, .mention, .reply, .renote, .quote, .reaction, .pollVote, .pollEnded,
+                 .receiveFollowRequest, .followRequestAccepted, .groupInvited, .chatRoomInvitationReceived:
+                true
+            default:
+                false
+            }
+        }
+
+        public var hasNote: Bool {
+            switch self {
+            case .note, .mention, .reply, .renote, .quote, .reaction, .pollVote, .pollEnded,
+                 .scheduledNotePosted, .groupedReaction, .groupedRenote:
+                true
+            default:
+                false
+            }
+        }
     }
 }

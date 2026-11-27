@@ -75,6 +75,8 @@ extension NotificationCell {
                 avatarButton.frame = .zero
                 titleTextView.frame = .zero
                 mainTextView.frame = .zero
+                footerTextView.frame = .zero
+                unreadTintView.frame = .zero
             }
 
             unreadTintView.layer.cornerRadius = unreadTintView.frame.width / 2
@@ -105,8 +107,14 @@ extension NotificationCell {
                 titleTextView.attributedText = snapshot.titleText
                 mainTextView.attributedText = snapshot.mainText
                 footerTextView.attributedText = snapshot.footerText
+                avatarView.isHidden = snapshot.avatarViewRect.isEmpty
+                avatarButton.isHidden = avatarView.isHidden || context.notification?.actorId == nil
 
-                if let reaction = context.notification?.reaction {
+                actionView.image = snapshot.actionImage
+                actionView.isHidden = false
+                reactionLabel.isHidden = true
+                reactionImageView.isHidden = true
+                if context.notification?.type == .reaction, let reaction = context.notification?.reaction, !reaction.isEmpty {
                     if reaction.hasPrefix(":"), reaction.hasSuffix(":") {
                         let name = String(reaction.dropFirst().dropLast())
                         if let url = source?.host
@@ -116,22 +124,20 @@ extension NotificationCell {
                         {
                             reactionImageView.loadImage(with: .init(url: url))
                             reactionImageView.isHidden = false
+                            actionView.isHidden = true
                         }
                     } else {
                         reactionLabel.text = reaction
                         reactionLabel.isHidden = false
+                        actionView.isHidden = true
                     }
-                } else {
-                    assert(snapshot.actionImage != nil)
-                    actionView.image = snapshot.actionImage
-                    actionView.isHidden = false
                 }
             }
         }
 
         @objc func avatarButtonTapped() {
             avatarView.puddingAnimate()
-            if let userId = context?.notification?.userId {
+            if let userId = context?.notification?.actorId {
                 ControllerRouting.pushing(tag: .user, referencer: self, associatedData: userId)
             }
         }
@@ -189,7 +195,7 @@ extension NotificationCell.MainCell.Snapshot {
     }
 
     func render(usingWidth width: CGFloat, rendering notification: RemoteNotification?, source: Source?) {
-        guard let source, let notification else {
+        guard let notification else {
             return
         }
         renderHint = RenderHint(notification: notification, source: source)
@@ -205,9 +211,7 @@ extension NotificationCell.MainCell.Snapshot {
             return
         }
 
-        guard let source = hint.source else {
-            return
-        }
+        let source = hint.source
         let notification = hint.notification
 
         let padding = IH.preferredPadding(usingWidth: width)
@@ -219,6 +223,7 @@ extension NotificationCell.MainCell.Snapshot {
 
         let textParser: TextParser = {
             let parser = TextParser()
+            parser.source = source
             parser.options.fontSizeOffset = IH.preferredFontSizeOffset(usingWidth: width)
             parser.options.compactPreview = true
             parser.paragraphStyle.lineSpacing = IH.preferredParagraphStyleLineSpacing
@@ -242,74 +247,38 @@ extension NotificationCell.MainCell.Snapshot {
         var avatarViewRect: CGRect = .zero
         var titleText: NSMutableAttributedString = .init()
         var titleViewRect: CGRect = .zero
-        let user = source.users.retain(notification.userId)
-            ?? source.users.retain(source.notes.retain(notification.noteId)?.userId)
-            ?? .unavailable
-        avatarImage = MKImageView.Request(
-            url: user.avatarUrl,
-            blurHash: user.avatarBlurHash,
-            sensitive: false,
-        )
-        avatarViewRect = CGRect(
-            x: contentAlignment,
-            y: actionImageRect.minX,
-            width: avatarSize.width,
-            height: avatarSize.height,
-        )
-        let titleWidth = contentWidth - avatarViewRect.width - horizontalSpacing
-
-        titleText = textParser.compileUserHeader(with: user, lineBreak: true)
-        var titleHeight: CGFloat = 0
-        titleHeight = titleText.measureHeight(
-            usingWidth: titleWidth,
-            lineLimit: NotificationCell.MainCell.titleLineLimit,
-        )
-
-        if titleHeight > avatarViewRect.height {
-            titleViewRect = CGRect(
-                x: avatarViewRect.maxX + horizontalSpacing,
-                y: avatarViewRect.minY,
-                width: titleWidth,
-                height: titleHeight,
+        if let user = notification.actor(in: source) {
+            avatarImage = MKImageView.Request(
+                url: user.avatarUrl,
+                blurHash: user.avatarBlurHash,
+                sensitive: false,
             )
+            titleText = textParser.compileUserHeader(with: user, lineBreak: true)
+            let titleWidth = contentWidth - avatarSize.width - horizontalSpacing
+            let titleHeight = titleText.measureHeight(usingWidth: titleWidth, lineLimit: NotificationCell.MainCell.titleLineLimit)
+            let headerHeight = max(avatarSize.height, titleHeight)
             avatarViewRect = CGRect(
-                x: avatarViewRect.minX,
-                y: avatarViewRect.minY + (titleViewRect.height - avatarViewRect.height) / 2,
-                width: avatarViewRect.size.width,
-                height: avatarViewRect.size.height,
+                x: contentAlignment,
+                y: padding + (headerHeight - avatarSize.height) / 2,
+                width: avatarSize.width,
+                height: avatarSize.height,
             )
-        } else {
             titleViewRect = CGRect(
                 x: avatarViewRect.maxX + horizontalSpacing,
-                y: avatarViewRect.midY - titleHeight / 2,
+                y: padding + (headerHeight - titleHeight) / 2,
                 width: titleWidth,
                 height: titleHeight,
             )
+            contentStart += headerHeight + verticalSpacing
         }
-        contentStart = max(avatarViewRect.maxY, titleViewRect.maxY) + verticalSpacing
 
-        var noteBody: [NSMutableAttributedString] = []
-        if let note = source.notes.retain(notification.noteId) {
-            let body = textParser.compileNoteBody(withNote: note, removeDuplicatedNewLines: true)
-            noteBody.append(body)
-
-            let attachmentCount = note.attachments.count
-            if attachmentCount > 0 { noteBody.append(.init(string: "📎x\(attachmentCount)")) }
-            if note.text.isEmpty,
-               let renoteId = note.renoteId,
-               let renote = source.notes.retain(renoteId)
-            {
-                let body = textParser.compileNoteBody(withNote: renote, removeDuplicatedNewLines: true)
-                noteBody.append(body)
-            }
-        }
-        let notePreflight = textParser.connect(strings: noteBody, separator: " ")
-        let noteDescription = textParser.finalize(notePreflight)
-
-        let mainText = textParser.finalize(textParser.connect(strings: [
-            NSMutableAttributedString(string: notification.type.title),
-            noteDescription,
-        ], separator: "\n"))
+        let plain = [notification.type.title] + notification.supplementaryLines
+        let mainText = textParser.connect(strings: [
+            NSMutableAttributedString(string: plain.joined(separator: "\n")),
+            notification.notePreview(in: source, parser: textParser),
+        ], separator: "\n")
+        // Supplemental strings are literal: never run them through MFM, URL or emoji linkification.
+        textParser.attributeFullFill(mainText)
         let mainTextHeigh = mainText
             .measureHeight(usingWidth: contentWidth, lineLimit: NotificationCell.MainCell.descriptionLineLimit)
         let mainTextRect = CGRect(

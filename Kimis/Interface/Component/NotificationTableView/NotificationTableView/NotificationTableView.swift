@@ -53,12 +53,10 @@ class NotificationTableView: TableView {
         if let onSelect {
             onSelect(notification)
         } else {
-            if let noteId = notification.noteId {
+            if let noteId = notification.targetNoteId {
                 ControllerRouting.pushing(tag: .note, referencer: self, associatedData: noteId)
-            } else if let userId = notification.userId {
+            } else if let userId = notification.actorId {
                 ControllerRouting.pushing(tag: .user, referencer: self, associatedData: userId)
-            } else {
-                print("[*] having no idea about handling notification \(notification.id)")
             }
         }
     }
