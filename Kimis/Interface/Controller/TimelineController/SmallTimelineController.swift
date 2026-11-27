@@ -23,12 +23,15 @@ class SmallTimelineController: TimelineController {
     }
 
     func layoutPostButton() {
+        postButton.isHidden = (tabBarController as? TabBarController)?.isUsingClosedDuoRail == true
+        guard !postButton.isHidden else { return }
+
         let bounds = view.bounds
         let safeArea = view.safeAreaLayoutGuide.layoutFrame
         let railButtonSize: CGFloat = 48
         if bounds.maxX - safeArea.maxX >= railButtonSize,
            let tabs = tabBarController as? TabBarController,
-           let rail = tabs.rightTabRailFrame()
+           let rail = tabs.nativeRightTabRailFrame()
         {
             let railFrame = view.convert(rail, from: tabs.view)
             let frame = CGRect(

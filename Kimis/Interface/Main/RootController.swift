@@ -49,6 +49,7 @@ class RootController: ViewController {
     }
 
     private var _controller: UIViewController?
+    private var isDuoHingeClosed = false
 
     var controller: UIViewController? {
         set {
@@ -87,10 +88,29 @@ class RootController: ViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         buildContentController()
+        // Reuse the root's compact-tab vs. large-sidebar routing. The public
+        // vertical-bar trait stays valid after we hide the native tab bar.
+        if #available(iOS 27.1, *), let tabs = controller as? TabBarController {
+            tabs.setClosedDuoRailEnabled(
+                isDuoHingeClosed && traitCollection.userInterfaceIdiom == .phone
+                    && traitCollection.horizontalSizeClass == .compact
+                    && traitCollection.verticalBarEdge != .unspecified,
+            )
+        }
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+
+        if #available(iOS 27.1, *) {
+            view.addInteraction(UIHingeInteraction { [weak self] _, update in
+                guard let self else { return }
+                let closed = update.hinge?.status == .closed
+                guard closed != isDuoHingeClosed else { return }
+                isDuoHingeClosed = closed
+                view.setNeedsLayout()
+            })
+        }
 
         controller = LoadingController()
         buildContentController()
@@ -116,6 +136,9 @@ class RootController: ViewController {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        if #available(iOS 27.1, *), previousTraitCollection?.verticalBarEdge != traitCollection.verticalBarEdge {
+            view.setNeedsLayout()
+        }
         if previousTraitCollection?.horizontalSizeClass != traitCollection.horizontalSizeClass
             || previousTraitCollection?.verticalSizeClass != traitCollection.verticalSizeClass
         {
