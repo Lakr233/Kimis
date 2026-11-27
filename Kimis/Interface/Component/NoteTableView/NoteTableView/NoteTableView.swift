@@ -21,6 +21,7 @@ class NoteTableView: TableView {
     var renderTicket = UUID()
 
     var context: [NoteCell.Context] = []
+    var showsEmptyFooter: Bool { true }
     let progressIndicator = ProgressFooterView()
     @Published var footerProgressWorkingJobs = 0 {
         didSet { if footerProgressWorkingJobs < 0 { footerProgressWorkingJobs = 0 } }

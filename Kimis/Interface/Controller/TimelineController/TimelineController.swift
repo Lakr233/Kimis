@@ -81,7 +81,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
             make.height.equalTo(1 / max(traitCollection.displayScale, 1))
         }
 
-        emptyLabel.text = L10n.text("🥲 Nothing Here")
+        emptyLabel.text = L10n.text("No data")
         emptyLabel.font = .preferredFont(forTextStyle: .body)
         emptyLabel.adjustsFontForContentSizeCategory = true
         emptyLabel.textColor = .secondaryLabel

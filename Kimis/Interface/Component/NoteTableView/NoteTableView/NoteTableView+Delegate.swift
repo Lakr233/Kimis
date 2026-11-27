@@ -76,12 +76,13 @@ extension NoteTableView: UITableViewDelegate, UITableViewDataSource {
     }
 
     func tableView(_: UITableView, viewForFooterInSection _: Int) -> UIView? {
+        let count = itemCount
+        guard count > 0 || showsEmptyFooter else { return nil }
         guard let footer = dequeueReusableHeaderFooterView(
             withIdentifier: FooterCountView.identifier,
         ) as? FooterCountView else {
             return nil
         }
-        let count = itemCount
         if count > 0 {
             footer.set(title: L10n.text("%d note(s)", count))
         } else {
@@ -91,7 +92,10 @@ extension NoteTableView: UITableViewDelegate, UITableViewDataSource {
     }
 
     func tableView(_: UITableView, heightForFooterInSection _: Int) -> CGFloat {
-        FooterCountView.footerHeight
+        if !showsEmptyFooter, !context.contains(where: { !$0.kind.isSupplymentKind }) {
+            return .leastNormalMagnitude
+        }
+        return FooterCountView.footerHeight
     }
 
     func tableView(_ tableView: UITableView, estimatedHeightForFooterInSection section: Int) -> CGFloat {

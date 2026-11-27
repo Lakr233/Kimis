@@ -31,6 +31,9 @@ class TimelineTableView: NoteTableView {
         didSet { assert(Thread.isMainThread) }
     }
 
+    // TimelineFeedStatusView is the only empty/loading/error presentation.
+    override var showsEmptyFooter: Bool { false }
+
     override var context: [NoteCell.Context] {
         get { [NoteCell.Context(kind: .separator)] + patchResult.context }
         set { assertionFailure() }
