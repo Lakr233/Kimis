@@ -40,16 +40,15 @@ public extension Source.NetworkWrapper {
         limit: Int = 50,
         sinceId: String? = nil,
         untilId: String? = nil,
-    ) -> [NoteID] {
-        guard let ctx else { return [] }
-        let result = ctx.network.requestForUserTimeline(
+    ) -> [NoteID]? {
+        guard let ctx, let result = ctx.network.requestForUserTimeline(
             using: endpoint,
             limit: limit,
             sinceDate: nil,
             untilDate: nil,
             sinceId: sinceId,
             untilId: untilId,
-        )
+        ) else { return nil }
         ctx.spider.spidering(result.extracted)
         ctx.spider.spidering(result.result)
         return result.result.map(\.id)

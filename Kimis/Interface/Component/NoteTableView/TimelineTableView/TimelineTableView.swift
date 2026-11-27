@@ -36,6 +36,7 @@ class TimelineTableView: NoteTableView {
         set { assertionFailure() }
     }
 
+    var shouldYieldPanToPager: ((UIPanGestureRecognizer) -> Bool)?
     var onViewportScroll: ((TimelineTableView) -> Void)?
     var guider: NewItemGuider?
 
@@ -52,6 +53,13 @@ class TimelineTableView: NoteTableView {
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === panGestureRecognizer, shouldYieldPanToPager?(panGestureRecognizer) == true {
+            return false
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -81,7 +89,6 @@ class TimelineTableView: NoteTableView {
     func didScrollVertically() {
         guard isActive, window != nil else { return }
         if isDragging || isDecelerating { pendingViewport = nil }
-        rememberViewport()
         onViewportScroll?(self)
         guard isDragging || isDecelerating, !timeline.updating, !patchResult.context.isEmpty,
               contentOffset.y >= -adjustedContentInset.top else { return }
@@ -124,7 +131,7 @@ class TimelineTableView: NoteTableView {
         )
     }
 
-    private func rememberViewport() {
+    func rememberViewport() {
         guard pendingViewport == nil, let viewport = viewportSnapshot() else { return }
         timeline.viewport = viewport
     }

@@ -769,6 +769,23 @@
         }
       }
     },
+    "Could not load timeline" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载时间线"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイムラインを読み込めませんでした"
+          }
+        }
+      }
+    },
     "Copy Link" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1441,6 +1458,23 @@
         }
       }
     },
+    "Loading timeline" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载时间线"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイムラインを読み込み中"
+          }
+        }
+      }
+    },
     "Login" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1633,6 +1667,23 @@
         }
       }
     },
+    "No data" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无数据"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データなし"
+          }
+        }
+      }
+    },
     "No Trending Data" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1661,6 +1712,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ユーザーデータがありません"
+          }
+        }
+      }
+    },
+    "No visible posts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可显示的帖子"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示できるノートはありません"
           }
         }
       }

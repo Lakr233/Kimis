@@ -31,6 +31,7 @@ public extension TimelineSource {
         defer { fetcherSenderLock.unlock() }
         guard ctx?.availableTimelineEndpoints.contains(endpoint) == true,
               !onlyIfInitial || !hasRequestedInitialUpdate else { return }
+        if direction == .older, fetcherQueue.operationCount > 0 { return }
         fetcherQueue.cancelAllOperations()
         fetcherQueue.waitUntilAllOperationsAreFinished()
         guard let base = collectExistsDataset() else { return }
@@ -72,17 +73,21 @@ extension TimelineSource {
                   base.ctx.availableTimelineEndpoints.contains(timelineSource.endpoint) else { return }
             timelineSource.updating = true
             defer { timelineSource.updating = false }
-            workItemRequestUpdate()
+            if direction == .newer { timelineSource.publishLatestFetchState(.loading) }
+            if let outcome = workItemRequestUpdate(), !isCancelled, direction == .newer {
+                timelineSource.publishLatestFetchState(outcome)
+            }
         }
 
         deinit { print("[*] TimelineSource.Fetcher calling deinit") }
 
-        private func workItemRequestUpdate() {
-            let downloadResult = base.ctx.req.requestTimeline(
+        private func workItemRequestUpdate() -> LatestFetchState? {
+            guard let downloadResult = base.ctx.req.requestTimeline(
                 endpoint: base.endpoint,
                 untilId: direction == .older ? base.anchor?.oldest.id : NoteID?.none,
-            )
-            guard !downloadResult.isEmpty, !isCancelled else { return }
+            ) else { return .failed }
+            guard !isCancelled else { return nil }
+            guard !downloadResult.isEmpty else { return .empty }
 
             let downloadAnchor = Anchor(dataset: downloadResult, ctx: base.ctx)
             let inheritExists: Bool = switch direction {
@@ -95,7 +100,7 @@ extension TimelineSource {
 
             // 拉取额外的数据通常要消耗一段时间走网络请求
             requestExtraNoteInfo(with: downloadResult)
-            guard !isCancelled else { return }
+            guard !isCancelled else { return nil }
 
             // 打开全部的 node 来做去重
 
@@ -111,18 +116,16 @@ extension TimelineSource {
                 }
             }
 
-            guard !constructorIR.isEmpty else { return }
-            guard !isCancelled else { return }
+            guard !constructorIR.isEmpty else { return .noVisibleNotes }
+            guard !isCancelled else { return nil }
 
             let resolver = NoteTreeResolver(requirements: constructorIR, storage: base.ctx.notes)
             let firstReolve = resolver.resolve()
 
-            guard !isCancelled else { return } // last check
-
-            guard let timelineSource else { return }
+            guard !isCancelled, let timelineSource else { return nil } // last check
 
             let nodeResult = timelineSource.filteringMuted(nodes: firstReolve)
-            guard !nodeResult.isEmpty else { return }
+            guard !nodeResult.isEmpty else { return .noVisibleNotes }
 
             var newIR = inheritExists ? base.IR : []
             downloadResult.forEach { newIR.insert($0) }
@@ -140,6 +143,7 @@ extension TimelineSource {
                 case .older: timelineSource.patches.append(.init(kind: .append, order: order, nodes: nodeResult))
                 }
             }
+            return .content(throughPatch: timelineSource.obtainDataSource().orderEqualAndBefore)
         }
 
         func requestExtraNoteInfo(with items: [NoteID]) {

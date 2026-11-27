@@ -194,7 +194,9 @@ class TimelineController: ViewController, UIScrollViewDelegate {
             updateHeader(for: table)
         }
         page.accessibilityElementsHidden = true
-        page.table.panGestureRecognizer.require(toFail: pager.panGestureRecognizer)
+        // Both scroll views decide direction independently at recognition time.
+        // A vertical drag must not wait for its enclosing horizontal pager to fail.
+        page.table.shouldYieldPanToPager = { [weak pager] pan in pager?.acceptsHorizontalPan(pan) == true }
         if let backGesture = navigationController?.interactivePopGestureRecognizer {
             page.table.panGestureRecognizer.require(toFail: backGesture)
         }
@@ -242,10 +244,11 @@ class TimelineController: ViewController, UIScrollViewDelegate {
 
     private func applyHeaderOffset() {
         headerOffset = min(headerOffset, tabHeader.bounds.height)
-        tabStrip.transform = CGAffineTransform(translationX: 0, y: -headerOffset)
+        let transform = CGAffineTransform(translationX: 0, y: -headerOffset)
+        if tabStrip.transform != transform { tabStrip.transform = transform }
         let hidden = tabHeader.bounds.height > 0 && headerOffset >= tabHeader.bounds.height
-        tabHeader.accessibilityElementsHidden = hidden
-        tabHeader.isUserInteractionEnabled = !hidden
+        if tabHeader.accessibilityElementsHidden != hidden { tabHeader.accessibilityElementsHidden = hidden }
+        if tabHeader.isUserInteractionEnabled == hidden { tabHeader.isUserInteractionEnabled = !hidden }
     }
 
     private func positionPager(animated: Bool) {
@@ -296,13 +299,17 @@ private final class TimelineHeader: UIView {
 private final class FeedPage: UIView {
     let table: TimelineTableView
     private let guider = NoteTableView.NewItemGuider()
+    private let feedStatus: TimelineFeedStatusView
 
     init(timeline: TimelineSource) {
-        table = TimelineTableView(timeline: timeline)
+        let table = TimelineTableView(timeline: timeline)
+        self.table = table
+        feedStatus = TimelineFeedStatusView(table: table)
         super.init(frame: .zero)
         clipsToBounds = true
         addSubview(table)
         table.snp.makeConstraints { make in make.edges.equalToSuperview() }
+        addSubview(feedStatus)
         table.guider = guider
         addSubview(guider)
     }
@@ -319,6 +326,7 @@ private final class FeedPage: UIView {
         let wasAtBottom = y >= oldBottom - 0.5
         table.contentInset = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
         table.verticalScrollIndicatorInsets = table.contentInset
+        setNeedsLayout()
         let newTop = -table.adjustedContentInset.top
         let newBottom = max(newTop, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height)
         let newY = wasAtTop ? newTop : (wasAtBottom ? newBottom : min(max(newTop, y), newBottom))
@@ -328,6 +336,9 @@ private final class FeedPage: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let inset = IH.preferredPadding(usingWidth: bounds.width)
+        let top = table.contentInset.top
+        let height = max(0, bounds.height - top - table.contentInset.bottom)
+        feedStatus.frame = CGRect(x: 0, y: top, width: bounds.width, height: height)
         let size = guider.intrinsicContentSize
         guider.frame = CGRect(x: bounds.width - size.width - inset, y: table.contentInset.top + inset, width: size.width, height: size.height)
     }
@@ -360,12 +371,19 @@ private final class TimelinePager: UIScrollView {
         guard gestureRecognizer === panGestureRecognizer else {
             return super.gestureRecognizerShouldBegin(gestureRecognizer)
         }
-        let pan = panGestureRecognizer
-        let velocity = pan.velocity(in: self)
-        guard abs(velocity.x) > abs(velocity.y) * 1.25 else { return false }
+        return acceptsHorizontalPan(panGestureRecognizer) && super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+
+    func acceptsHorizontalPan(_ pan: UIPanGestureRecognizer) -> Bool {
+        guard isScrollEnabled, bounds.width > 0 else { return false }
+        let translation = pan.translation(in: self)
+        // Translation is shared by both recognizers and more stable than instantaneous velocity.
+        guard abs(translation.x) > abs(translation.y) * 1.6 else { return false }
+        let maxX = max(0, contentSize.width - bounds.width)
+        if translation.x > 0, contentOffset.x <= 0.5 { return false }
+        if translation.x < 0, contentOffset.x >= maxX - 0.5 { return false }
 
         // Start-boundary and descendant checks give system edge gestures and inline galleries priority.
-        let translation = pan.translation(in: self)
         let point = pan.location(in: self)
         let start = CGPoint(x: point.x - translation.x, y: point.y - translation.y)
         if let window {
@@ -378,7 +396,7 @@ private final class TimelinePager: UIScrollView {
             if view is UIScrollView || hasOwnSwipe { return false }
             hit = view.superview
         }
-        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+        return true
     }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {

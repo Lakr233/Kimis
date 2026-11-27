@@ -26,7 +26,7 @@ extension TimelineTableView {
     }
 
     func updateGuiderCount() {
-        guard let guider else { return }
+        guard isActive, let guider, guider.count > 0 else { return }
 
         var decisionIndex: IndexPath?
 
@@ -51,12 +51,7 @@ extension TimelineTableView {
         let row = decisionIndex.row
         var count = 0
         if row > 0 {
-            for rowIdx in 0 ..< row {
-                guard let ctx = retainContext(atIndexPath: IndexPath(row: rowIdx, section: 0)),
-                      !ctx.kind.isSupplymentKind
-                else {
-                    continue
-                }
+            for ctx in context.prefix(row) where !ctx.kind.isSupplymentKind {
                 count += 1
             }
         }
@@ -83,7 +78,9 @@ extension NoteTableView {
 
         var count: Int {
             set {
-                _realCount = min(newValue, _realCount)
+                let next = min(newValue, _realCount)
+                guard next != _realCount else { return }
+                _realCount = next
                 updateCount()
             }
             get { _realCount }

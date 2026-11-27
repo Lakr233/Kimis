@@ -93,11 +93,12 @@ extension TextParser {
         deletingDollarAttribute(string)
         attributeFullFill(string)
         replaceAllAttributeForMarkdownSyntax(with: string)
+        // Give bare URLs their link attribute before fragments or credentials are parsed as tokens.
+        replaceAttributeForLinks(with: string)
         replaceAttributeForHashtag(with: string)
         replaceAttributeForUnifiedUsername(with: string)
         replaceAttributeForEmails(with: string)
         replaceAttributeForSimpleUsername(with: string, defaultHost: defaultHost)
-        replaceAttributeForLinks(with: string)
         replaceTinyEmoji(from: string, defaultHost: defaultHost)
         while string.string.hasPrefix(" ") {
             string.deleteCharacters(in: NSRange(location: 0, length: 1))

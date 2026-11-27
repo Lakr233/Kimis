@@ -301,7 +301,7 @@ extension SourceTest {
                     untilId: nil,
                 )
                 unwrapOrFail(fetch)
-                unwrapOrFail(fetch.result) { notes in
+                unwrapOrFail(fetch?.result) { notes in
                     XCTAssert(!notes.isEmpty)
                 }
             }
@@ -320,7 +320,7 @@ extension SourceTest {
                     untilId: uid,
                 )
                 unwrapOrFail(fetch)
-                unwrapOrFail(fetch.result) { notes in
+                unwrapOrFail(fetch?.result) { notes in
                     XCTAssert(!notes.isEmpty)
                     XCTAssert(notes.count == 1)
                 }
@@ -351,7 +351,7 @@ extension SourceTest {
                     untilId: nil,
                 )
                 unwrapOrFail(fetch)
-                unwrapOrFail(fetch.result) { notes in
+                unwrapOrFail(fetch?.result) { notes in
                     XCTAssert(!notes.isEmpty)
                     XCTAssert(notes.count == 1)
                 }
@@ -366,7 +366,7 @@ extension SourceTest {
                     untilId: uid,
                 )
                 unwrapOrFail(fetch)
-                unwrapOrFail(fetch.result) { notes in
+                unwrapOrFail(fetch?.result) { notes in
                     XCTAssert(!notes.isEmpty)
                     XCTAssert(notes.count == 1)
                 }

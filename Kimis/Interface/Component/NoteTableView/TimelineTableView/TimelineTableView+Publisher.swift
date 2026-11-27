@@ -47,9 +47,20 @@ extension TimelineTableView {
             }
             .store(in: &cancellable)
 
+        // Reading anchors scan the feed; keep that work out of every scroll frame.
+        // Deactivation separately saves synchronously before switching feeds or layouts.
+        $scrollLocation
+            .dropFirst()
+            .debounce(for: .seconds(0.12), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, isActive, window != nil else { return }
+                rememberViewport()
+            }
+            .store(in: &cancellable)
+
         // Deferred because @Published sends before its new value has been stored and table rows may be reloading.
         $scrollLocation
-            .receive(on: DispatchQueue.main)
+            .throttle(for: .milliseconds(100), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] _ in self?.updateGuiderCount() }
             .store(in: &cancellable)
 

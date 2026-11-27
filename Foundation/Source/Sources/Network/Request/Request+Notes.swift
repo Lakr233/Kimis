@@ -70,6 +70,10 @@ public extension Network {
         else {
             return .init(result: [], extracted: [])
         }
+        return decodeNoteArray(notesBuild, noteArrayKeyPath: noteArrayKeyPath)
+    }
+
+    internal func decodeNoteArray(_ notesBuild: [Any], noteArrayKeyPath: [String] = []) -> NoteFetchResult<[NMNote]> {
         var userNotes: [NMNote] = []
         var cachedNotesKeys: Set<String> = []
         var cachedNotes: [NMNote] = []

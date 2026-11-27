@@ -17,7 +17,7 @@ public extension Network {
     ///   - untilDate: 从这个时间往前 更旧的数据
     ///   - sinceId: 从这个帖子往后 更新的数据
     ///   - untilId: 从这个帖子往前 更旧的数据
-    /// - Returns: 解析结果
+    /// - Returns: Decoded notes (possibly empty), or nil on a request or decoding failure.
     func requestForUserTimeline(
         using endpoint: String,
         limit: Int,
@@ -25,7 +25,7 @@ public extension Network {
         untilDate: Date?,
         sinceId: String?,
         untilId: String?,
-    ) -> NoteFetchResult<[NMNote]> {
+    ) -> NoteFetchResult<[NMNote]>? {
         var request: URLRequest
         switch endpoint {
         case "home":
@@ -64,11 +64,7 @@ public extension Network {
         makeRequest(with: request) { data in
             responseData = data
         }
-        guard let responseData else {
-            return .init(result: [], extracted: [])
-        }
-
-        let result = decodeResponseAndLookForNotes(jsonData: responseData)
+        guard let responseData, let result = decodeTimelineResponse(responseData) else { return nil }
 
         print("==============================")
         print("[Timeline Fetch Report] (\(result.result.count + result.extracted.count))")
@@ -79,5 +75,13 @@ public extension Network {
         print("==============================")
 
         return result
+    }
+
+    internal func decodeTimelineResponse(_ data: Data) -> NoteFetchResult<[NMNote]>? {
+        guard let notes = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return nil }
+        let decoded = decodeNoteArray(notes)
+        // Preserve usable notes in a partial response, but never treat an undecodable array as empty.
+        guard notes.isEmpty || !decoded.result.isEmpty else { return nil }
+        return decoded
     }
 }

@@ -12,16 +12,22 @@ import UIKit
 extension TextParser {
     private func appendingColorAndLinkAttributeForURL(withinString string: NSMutableAttributedString, color: UIColor, compactLongLink: Bool = false) {
         enumeratedModifyingWithRegex(withinString: string, matching: .link) { string in
-            guard let url = URL(string: string.string) else { return nil }
+            // Markdown/MFM links already have an authored label and destination.
+            var hasLink = false
+            string.enumerateAttribute(.link, in: string.full) { value, _, stop in
+                if value != nil {
+                    hasLink = true
+                    stop.pointee = true
+                }
+            }
+            guard !hasLink, let url = URL(string: string.string) else { return nil }
+
             var modifier = string.string
             if compactLongLink {
-                let trimPrefix = ["http://", "https://"]
-                for prefix in trimPrefix {
-                    if modifier.contains(prefix) { modifier.removeFirst(prefix.count) }
-                }
-                if modifier.count > 20 {
-                    modifier.removeLast(modifier.count - 20)
-                    modifier.append("...")
+                let prefix = modifier.hasPrefix("https://") ? "https://" : "http://"
+                modifier.removeFirst(prefix.count)
+                if modifier.count > 20, let host = url.host, !host.isEmpty {
+                    modifier = "\(host)/…"
                 }
             }
             var attributeBuilder = string.attributes

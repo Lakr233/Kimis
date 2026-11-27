@@ -1,0 +1,6 @@
+https://example.com/a/very/long/path?ref=one%20two#section
+http://example.org/a/very/long/path
+https://example.com/12345678
+[https://label.example/keep-this-label](https://example.org/actual-destination)
+@YOUR_TEST_ACCOUNT #LinkPreview :YOUR_TEST_EMOJI: 🙂
+![Test image](https://httpbin.org/image/png)

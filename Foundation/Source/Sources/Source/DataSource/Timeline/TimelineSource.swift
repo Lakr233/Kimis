@@ -31,7 +31,21 @@ public class TimelineSource: ObservableObject {
     // Guarded by fetcherSenderLock. An empty/failed first fetch still requires an explicit retry.
     var hasRequestedInitialUpdate = false
 
+    public enum LatestFetchState: Equatable {
+        case loading
+        case empty
+        case failed
+        case noVisibleNotes
+        case content(throughPatch: Int)
+    }
+
+    @Published public private(set) var latestFetchState: LatestFetchState = .loading
     @Published public internal(set) var updating: Bool = false
+
+    func publishLatestFetchState(_ state: LatestFetchState) {
+        DispatchQueue.main.async { [weak self] in self?.latestFetchState = state }
+    }
+
     public let endpoint: Endpoint
     public let updateAvailable = CurrentValueSubject<Bool, Never>(true)
 
