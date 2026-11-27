@@ -67,11 +67,11 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
 
     init(timeline: TimelineSource) {
         self.timeline = timeline
-        // Keep the existing backend as the default until pager/anchor parity is verified.
+        // Keep the legacy surface available for debug parity checks.
         #if DEBUG
-            let useList = ProcessInfo.processInfo.environment["KIMIS_LISTVIEWKIT"] == "1" || ProcessInfo.processInfo.arguments.contains("-TimelineListViewKit")
+            let useList = ProcessInfo.processInfo.environment["KIMIS_LISTVIEWKIT"] != "0" && !ProcessInfo.processInfo.arguments.contains("-TimelineLegacyTable")
         #else
-            let useList = false
+            let useList = true
         #endif
         if useList {
             let list = TimelineListSurface()
