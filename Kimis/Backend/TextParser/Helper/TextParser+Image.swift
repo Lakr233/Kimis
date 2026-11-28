@@ -89,10 +89,9 @@ extension TextParser {
         }
 
         func instantiateView(for _: SubviewTextAttachment, in _: SubviewAttachingTextViewBehavior) -> UIView {
-            let view = UIImageView()
+            let view = NoteRemoteImageView(url: url, placeholder: placeholder)
             view.contentMode = .scaleAspectFit
             view.layer.minificationFilter = .trilinear
-            view.sd_setImage(with: url, placeholderImage: placeholder, options: [], completed: nil)
             view.clipsToBounds = true
             view.layer.cornerRadius = cornerRadius
             return view
@@ -101,6 +100,52 @@ extension TextParser {
         func bounds(for _: SubviewTextAttachment, textContainer _: NSTextContainer?, proposedLineFragment _: CGRect, glyphPosition _: CGPoint) -> CGRect {
             .init(x: 0, y: -2, width: size.width, height: size.height)
         }
+    }
+}
+
+/// A single consumer of the shared emoji/image loader. A visibility pause
+/// preserves both the placeholder and any finished image.
+final class NoteRemoteImageView: UIImageView, NoteRowImageConsumer {
+    private let url: URL
+    private var ticket: UUID?
+    private var settled = false
+
+    init(url: URL, placeholder: UIImage? = nil) {
+        self.url = url
+        super.init(frame: .zero)
+        image = placeholder
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        noteRowImageVisibilityChanged()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        noteRowImageVisibilityChanged()
+    }
+
+    func noteRowImageVisibilityChanged() {
+        guard window != nil, allowsNoteRowImageLoad else {
+            if ticket != nil {
+                ticket = nil
+                sd_cancelCurrentImageLoad()
+            }
+            return
+        }
+        guard ticket == nil, !settled else { return }
+        let ticket = UUID()
+        self.ticket = ticket
+        sd_setImage(with: url, placeholderImage: image, options: [.avoidAutoSetImage], completed: { [weak self] image, _, _, _ in
+            guard let self, self.ticket == ticket else { return }
+            self.ticket = nil
+            settled = true
+            if let image { self.image = image }
+        })
     }
 }
 
@@ -144,13 +189,14 @@ private final class NoteInlineImageProvider: TextAttachedViewProvider {
     }
 }
 
-final class NoteBodyTextView: TextView {
+final class NoteBodyTextView: TextView, NoteRowImageConsumer {
     private var laidOutImages: [NoteInlineImageView] = []
     private var viewportObservations: [NSKeyValueObservation] = []
 
     override var attributedText: NSAttributedString! {
         get { super.attributedText }
         set {
+            laidOutImages.forEach { $0.cancelLoad() }
             laidOutImages.removeAll()
             viewportObservations.removeAll()
             super.attributedText = newValue
@@ -167,6 +213,7 @@ final class NoteBodyTextView: TextView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let images = subviews.compactMap { $0 as? NoteInlineImageView }
+        let previousImages = laidOutImages
         laidOutImages.removeAll(keepingCapacity: true)
         guard !images.isEmpty else {
             viewportObservations.removeAll()
@@ -189,13 +236,18 @@ final class NoteBodyTextView: TextView {
             image.alpha = visible ? 1 : 0
             if visible { laidOutImages.append(image) }
         }
+        previousImages.filter { previous in !laidOutImages.contains { $0 === previous } }.forEach { $0.cancelLoad() }
+        loadImagesInViewport()
+    }
+
+    func noteRowImageVisibilityChanged() {
         loadImagesInViewport()
     }
 
     fileprivate func loadImagesInViewport() {
-        guard let window else { return }
-        let pendingImages = laidOutImages.filter { $0.superview === self && $0.canStartLoad }
-        guard !pendingImages.isEmpty else {
+        let candidates = laidOutImages.filter { $0.superview === self && $0.needsImage }
+        guard let window, allowsNoteRowImageLoad, !candidates.isEmpty else {
+            candidates.forEach { $0.cancelLoad() }
             viewportObservations.removeAll()
             return
         }
@@ -204,7 +256,11 @@ final class NoteBodyTextView: TextView {
         var ancestor: UIView? = self
         var scrollViews: [UIScrollView] = []
         while let view = ancestor, view !== window {
-            guard !view.isHidden, view.alpha > 0.01 else { return }
+            if view.isHidden || view.alpha <= 0.01 {
+                candidates.forEach { $0.cancelLoad() }
+                viewportObservations.removeAll()
+                return
+            }
             if view.clipsToBounds || view is UIScrollView {
                 viewport = viewport.intersection(view.convert(view.bounds, to: window))
             }
@@ -214,26 +270,27 @@ final class NoteBodyTextView: TextView {
             ancestor = view.superview
         }
 
-        var waitingForViewport = false
-        for image in pendingImages {
+        for image in candidates {
             if viewport.intersects(image.convert(image.bounds, to: window)) {
                 image.loadIfAllowed()
             } else {
-                waitingForViewport = true
+                image.cancelLoad()
             }
         }
 
-        // Only observe while a laid-out, revealed image is waiting to enter the viewport.
-        // Scrolling does not remeasure text or create any new views.
-        if !waitingForViewport {
-            viewportObservations.removeAll()
-        } else if viewportObservations.isEmpty {
+        // Keep watching both waiting and in-flight images so a body image
+        // leaving the viewport can release its own operation immediately.
+        if viewportObservations.isEmpty, candidates.contains(where: \.needsImage) {
             viewportObservations = scrollViews.map { scrollView in
                 scrollView.observe(\.contentOffset) { [weak self] _, _ in
                     self?.loadImagesInViewport()
                 }
             }
         }
+    }
+
+    fileprivate func imageLoadDidSettle() {
+        if !laidOutImages.contains(where: \.needsImage) { viewportObservations.removeAll() }
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -260,7 +317,7 @@ private final class NoteInlineImageView: UIView {
     private var failed = false
 
     var canInteract: Bool { !button.isHidden }
-    var canStartLoad: Bool { revealed && !isHidden && requestID == nil && imageView.image == nil && !failed }
+    var needsImage: Bool { revealed && !isHidden && imageView.image == nil && !failed }
 
     init(provider: NoteInlineImageProvider) {
         self.provider = provider
@@ -303,7 +360,7 @@ private final class NoteInlineImageView: UIView {
     }
 
     func loadIfAllowed() {
-        guard window != nil, canStartLoad else { return }
+        guard window != nil, needsImage, requestID == nil else { return }
         let id = UUID()
         requestID = id
         let pending = SDWebImageManager.shared.loadImage(
@@ -323,11 +380,12 @@ private final class NoteInlineImageView: UIView {
             imageView.image = image
             failed = image == nil
             updatePresentation()
+            (superview as? NoteBodyTextView)?.imageLoadDidSettle()
         }
         if requestID == id { operation = pending }
     }
 
-    private func cancelLoad() {
+    func cancelLoad() {
         requestID = nil
         operation?.cancel()
         operation = nil

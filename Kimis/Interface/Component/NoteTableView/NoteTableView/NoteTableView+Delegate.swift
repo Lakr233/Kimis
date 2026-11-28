@@ -55,13 +55,15 @@ extension NoteTableView: UITableViewDelegate, UITableViewDataSource {
         didSelect(noteId)
     }
 
-    func tableView(_: UITableView, willDisplay _: UITableViewCell, forRowAt indexPath: IndexPath) {
+    func tableView(_: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        (cell as? NoteCell)?.setDisplaying(true)
         if let id = retainContext(atIndexPath: indexPath)?.noteId {
             displayingCells.insert(id)
         }
     }
 
-    func tableView(_: UITableView, didEndDisplaying _: UITableViewCell, forRowAt indexPath: IndexPath) {
+    func tableView(_: UITableView, didEndDisplaying cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        (cell as? NoteCell)?.setDisplaying(false)
         if let id = retainContext(atIndexPath: indexPath)?.noteId {
             displayingCells.remove(id)
         }

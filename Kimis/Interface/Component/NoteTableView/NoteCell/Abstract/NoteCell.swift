@@ -11,6 +11,9 @@ import UIKit
 final class NoteCell: TableViewCell {
     private var presenter: NoteRowPresenter?
     private var presenterKind: CellKind?
+    private var isDisplaying = false
+    private var noteID: String?
+    private var timelineID: Context.TimelineID?
 
     override var canBecomeFocused: Bool {
         presenterKind != .separator && presenterKind != .progress && super.canBecomeFocused
@@ -23,9 +26,19 @@ final class NoteCell: TableViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        setDisplaying(false)
         presenter?.prepareForReuse()
+        noteID = nil
+        timelineID = nil
         setNeedsLayout()
     }
+
+    func setDisplaying(_ displaying: Bool) {
+        isDisplaying = displaying
+        presenter?.setDisplaying(displaying)
+    }
+
+    func refreshImageVisibility() { presenter?.refreshImageVisibility() }
 
     func load(data: Context) {
         if presenterKind != data.kind {
@@ -35,8 +48,13 @@ final class NoteCell: TableViewCell {
             presenter = view
             presenterKind = data.kind
             contentView.addSubview(view)
+        } else if noteID != data.noteId || timelineID != data.timelineID {
+            presenter?.prepareForReuse()
         }
+        noteID = data.noteId
+        timelineID = data.timelineID
         presenter?.load(data: data)
+        presenter?.setDisplaying(isDisplaying)
         setNeedsLayout()
     }
 }

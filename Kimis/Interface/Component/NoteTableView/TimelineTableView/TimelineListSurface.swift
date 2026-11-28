@@ -103,6 +103,10 @@ final class TimelineListSurface {
         }
     }
 
+    func refreshImageVisibility() {
+        for case let row as NoteRow in list.visibleRowViews { row.refreshImageVisibility() }
+    }
+
     private func configure(_ row: NoteRow, for id: Row.ID) {
         guard let context = contextsByID[id] else { return }
         row.load(context, id: id) { [weak self] in self?.onSelect?($0) }
@@ -175,6 +179,7 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
 
     func load(_ context: NoteCell.Context, id: TimelineListSurface.Row.ID, onSelect: ((NoteID) -> Void)?) {
         guard representedID != id || revision != context.timelineRevision else { return }
+        let identityChanged = representedID != id
         representedID = id
         revision = context.timelineRevision
         if context.kind != kind {
@@ -184,8 +189,11 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
             addSubview(view)
             presenter = view
             kind = context.kind
+        } else if identityChanged {
+            presenter?.prepareForReuse()
         }
         presenter?.load(data: context)
+        presenter?.setDisplaying(true)
         noteID = context.noteId
         self.onSelect = onSelect
         tap.isEnabled = noteID != nil && onSelect != nil
@@ -197,6 +205,8 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
             accessibilityElements = nil
         }
     }
+
+    func refreshImageVisibility() { presenter?.refreshImageVisibility() }
 
     // Row navigation must not consume taps handled by media, text links, or buttons.
     func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {

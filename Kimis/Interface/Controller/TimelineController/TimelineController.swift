@@ -25,6 +25,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     private var laidOutInsets: UIEdgeInsets = .zero
     private var laidOutDirection: UIUserInterfaceLayoutDirection?
     private var isShowing = false
+    private var showsRowImages = false
     private var swipeInProgress = false
     private var swipeSettlementTimer: Timer?
     private var needsEndpointUpdate = false
@@ -136,6 +137,21 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         setShowing(false)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        setShowingRowImages(true)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        setShowingRowImages(false)
+    }
+
+    private func setShowingRowImages(_ showing: Bool) {
+        showsRowImages = showing
+        for page in pages.values { page.table.setRowImagesAllowed(showing && !page.isHidden) }
     }
 
     private func setShowing(_ showing: Bool) {
@@ -264,6 +280,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         }
         pages[endpoint] = page
         pager.addSubview(page)
+        page.table.setRowImagesAllowed(showsRowImages)
         if let index = visualEndpoints.firstIndex(of: endpoint) {
             layoutPage(page, at: index, size: pager.bounds.size, insets: pageInsets)
         }
@@ -287,10 +304,12 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         for (endpoint, page) in pages {
             guard let index = order.firstIndex(of: endpoint) else {
                 page.isHidden = true
+                page.table.setRowImagesAllowed(false)
                 continue
             }
             page.isHidden = false
             layoutPage(page, at: index, size: size, insets: insets)
+            page.table.setRowImagesAllowed(showsRowImages)
         }
     }
 

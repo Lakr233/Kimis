@@ -39,6 +39,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     let timeline: TimelineSource
     let pullToRefresh = UIRefreshControl()
     private(set) var isActive = false
+    private(set) var allowsRowImages = false
     private var nextPageRequestTime: TimeInterval = 0
     private let viewportOwner = UUID()
     private var pendingViewport: TimelineSource.Viewport?
@@ -123,6 +124,20 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         }
         super.layoutSubviews()
         if layoutWidth != bounds.width { layoutWidth = bounds.width }
+        refreshImageVisibility()
+    }
+
+    func setRowImagesAllowed(_ allowed: Bool) {
+        guard allowsRowImages != allowed else { return }
+        allowsRowImages = allowed
+        refreshImageVisibility()
+    }
+
+    private func refreshImageVisibility() {
+        list?.refreshImageVisibility()
+        if let legacyTable {
+            for case let cell as NoteCell in legacyTable.visibleCells { cell.refreshImageVisibility() }
+        }
     }
 
     func setActive(_ active: Bool) {

@@ -136,6 +136,7 @@ class NotePreview: UIView {
         previewReason.attributedText = .init()
         userText.attributedText = .init()
         mainText.attributedText = .init()
+        footerText.attributedText = .init()
         pollView.snapshot = nil
         attachments.snapshot = nil
         renotePreview.snapshot = nil

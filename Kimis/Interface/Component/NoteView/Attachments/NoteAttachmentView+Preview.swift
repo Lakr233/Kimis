@@ -117,11 +117,7 @@ extension NoteAttachmentView {
                 view.isHidden = true
             }
             label.text = ""
-            if let element {
-                activatePreview(forElement: element)
-            } else {
-                imageView.loadImage(with: nil)
-            }
+            if let element { activatePreview(forElement: element) } else { imageView.clear() }
         }
 
         func activatePreview(forElement element: Elemet) {
@@ -134,6 +130,7 @@ extension NoteAttachmentView {
                 ))
                 return
             }
+            imageView.clear()
             if !previewOption.disableVideoPreview,
                element.contentType.lowercased().hasPrefix("video/")
             {

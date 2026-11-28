@@ -90,7 +90,11 @@ class NoteAttachmentView: UIView {
     }
 
     func updateSnapshot() {
-        guard let snapshot else { return }
+        guard let snapshot else {
+            // A reused row must not resume an attachment from its old snapshot.
+            views.forEach { $0.element = nil }
+            return
+        }
         if views.count != snapshot.viewFrames.count {
             views.forEach { $0.removeFromSuperview() }
             views = []

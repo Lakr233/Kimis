@@ -86,6 +86,7 @@ class NotePreviewSimple: UIView {
 
     func clear() {
         avatar.clear()
+        userText.attributedText = nil
         mainText.attributedText = nil
         pollView.snapshot = nil
         attachments.snapshot = nil

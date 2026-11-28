@@ -8,7 +8,7 @@
 import SDWebImage
 import UIKit
 
-class MKImageView: UIView {
+class MKImageView: UIView, NoteRowImageConsumer {
     struct Request: Equatable, Hashable {
         let url: String?
         let blurHash: String?
@@ -30,7 +30,12 @@ class MKImageView: UIView {
     }
 
     private var currentRequest: Request?
-    private var nextRequest: Request?
+    private var requestedImage: Request?
+    private var isNoteRowManaged = false
+
+    override var isHidden: Bool {
+        didSet { if isHidden != oldValue, isNoteRowManaged { noteRowImageVisibilityChanged() } }
+    }
 
     struct Option: Equatable {
         var previewEnabled: Bool
@@ -65,23 +70,46 @@ class MKImageView: UIView {
         updateRequestIfNeeded()
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { isNoteRowManaged = noteRowPresenter != nil }
+        if isNoteRowManaged { noteRowImageVisibilityChanged() }
+    }
+
+    func noteRowImageVisibilityChanged() {
+        isNoteRowManaged = true
+        if window != nil, allowsNoteRowImageLoad {
+            setNeedsLayout()
+        } else {
+            renderView.cancelPendingLoad()
+        }
+    }
+
     func updateRequestIfNeeded() {
         assert(Thread.isMainThread)
-        defer { nextRequest = nil }
-        guard let nextRequest, nextRequest != currentRequest else {
-            return
+        if currentRequest != requestedImage {
+            currentRequest = requestedImage
+            renderView.configure(with: requestedImage)
         }
-        currentRequest = nextRequest
-        renderView.loadImage(with: nextRequest)
+        if !isNoteRowManaged || (window != nil && allowsNoteRowImageLoad) {
+            renderView.startPendingLoad()
+        } else {
+            renderView.cancelPendingLoad()
+        }
     }
 
-    func clear() {
-        nextRequest = nil
-        setNeedsLayout()
-    }
+    func clear() { loadImage(with: nil) }
 
     func loadImage(with request: Request?) {
-        nextRequest = request
+        guard requestedImage != request else { return }
+        requestedImage = request
+        if isNoteRowManaged || noteRowPresenter != nil {
+            // Invalidate the old binding now, even if this row will not lay out
+            // again until it is displayed with different content.
+            isNoteRowManaged = true
+            currentRequest = nil
+            renderView.configure(with: nil)
+        }
         setNeedsLayout()
     }
 
@@ -103,6 +131,8 @@ class MKImageRenderView: UIView {
     }()
 
     private var ticket: UUID = .init()
+    private var pendingURL: URL?
+    private var isLoading = false
     private var interactionButton: UIButton?
 
     var imageData: Data?
@@ -114,7 +144,7 @@ class MKImageRenderView: UIView {
         clipsToBounds = true
         addSubviews([blurView, imageView, previewButton, sensitiveButton])
         sensitiveButton.hide()
-        UIView.performWithoutAnimation { clear() }
+        UIView.performWithoutAnimation { configure(with: nil) }
     }
 
     override func layoutSubviews() {
@@ -130,71 +160,75 @@ class MKImageRenderView: UIView {
         fatalError()
     }
 
-    @discardableResult
-    func clear() -> UUID {
-        let ticket = UUID()
-        self.ticket = ticket
-
+    func configure(with request: MKImageView.Request?) {
         assert(Thread.isMainThread)
-
-        imageView.sd_cancelCurrentImageLoad()
-        blurView.setImage(withBlurHash: nil)
+        cancelPendingLoad()
+        ticket = UUID()
+        pendingURL = request?.url.flatMap { URL(string: $0) }
         imageView.image = nil
         backgroundColor = .systemGray6
         imageData = nil
-
-        return ticket
-    }
-
-    func loadImage(with request: MKImageView.Request?) {
-        assert(Thread.isMainThread)
-        let ticket = clear()
-        guard let str = request?.url, let url = URL(string: str) else {
-            return
-        }
-
-        if request?.sensitive ?? false {
+        blurView.setImage(withBlurHash: pendingURL == nil ? nil : request?.blurHash)
+        if pendingURL != nil, request?.sensitive == true {
             sensitiveButton.show()
         } else {
             sensitiveButton.hide()
         }
+    }
 
-        if let cache = SDImageCache.shared.imageFromMemoryCache(forKey: str) {
+    func cancelPendingLoad() {
+        guard isLoading else { return }
+        isLoading = false
+        ticket = UUID()
+        // Cancel this view's subscription, not the shared downloader or cache.
+        imageView.sd_cancelCurrentImageLoad()
+    }
+
+    func startPendingLoad() {
+        assert(Thread.isMainThread)
+        guard let url = pendingURL, !isLoading else { return }
+        let ticket = UUID()
+        self.ticket = ticket
+        if let cache = SDImageCache.shared.imageFromMemoryCache(forKey: url.absoluteString) {
+            pendingURL = nil
             imageView.image = cache
-            DispatchQueue.global().async {
+            DispatchQueue.global().async { [weak self] in
                 let imageData = cache.sd_imageData()
-                withMainActor {
-                    guard let data = imageData, self.ticket == ticket else { return }
-                    self.imageData = data
+                withMainActor { [weak self] in
+                    guard let self, self.ticket == ticket else { return }
+                    self.imageData = imageData
+                    blurView.setImage(withBlurHash: nil)
                 }
             }
             return
         }
 
-        blurView.setImage(withBlurHash: request?.blurHash)
-
+        isLoading = true
         imageView.sd_setImage(
             with: url,
             placeholderImage: nil,
             options: [.retryFailed, .continueInBackground, .avoidAutoSetImage],
             context: [.imageForceDecodePolicy: SDImageForceDecodePolicy.never.rawValue as NSNumber],
         ) { _, _, _ in } completed: { [weak self] image, _, _, _ in
-            guard let self, let image else { return }
-            finalizeImageRequst(withImage: image, ticket: ticket)
+            guard let self, self.ticket == ticket else { return }
+            // The download is finished. Preserve its result across visibility
+            // changes, but still guard the asynchronous decode against reuse.
+            isLoading = false
+            pendingURL = nil
+            guard let image else { return }
+            finalizeImageRequest(with: image, ticket: ticket)
         }
     }
 
-    private func finalizeImageRequst(withImage image: UIImage?, ticket: UUID) {
+    private func finalizeImageRequest(with image: UIImage, ticket: UUID) {
         DispatchQueue.global().async { [weak self] in
-            let imageData: Data? = image?.sd_imageData() // because it may decode
-            let thumbnail: UIImage? = image?.decodeForDisplay()
+            let imageData = image.sd_imageData() // because it may decode
+            let thumbnail = image.decodeForDisplay()
             withMainActor { [weak self] in
-                assert(Thread.isMainThread)
-                if let self, ticket == self.ticket, let thumbnail {
-                    imageView.image = thumbnail
-                    self.imageData = imageData
-                    blurView.setImage(withBlurHash: nil)
-                }
+                guard let self, self.ticket == ticket, let thumbnail else { return }
+                imageView.image = thumbnail
+                self.imageData = imageData
+                blurView.setImage(withBlurHash: nil)
             }
         }
     }

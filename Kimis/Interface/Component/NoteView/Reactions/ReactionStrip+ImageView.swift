@@ -13,16 +13,14 @@ extension ReactionStrip {
         let url: URL
         let count: Int
 
-        let image: UIImageView = {
-            let view = UIImageView()
-            view.layer.magnificationFilter = .trilinear
-            view.contentMode = .scaleAspectFit
-            return view
-        }()
+        let image: UIImageView
 
         init(url: URL, count: Int, highlight: Bool) {
             self.url = url
             self.count = count
+            image = NoteRemoteImageView(url: url)
+            image.layer.magnificationFilter = .trilinear
+            image.contentMode = .scaleAspectFit
             super.init(frame: .zero)
             layer.cornerRadius = IH.contentMiniItemCornerRadius
             backgroundColor = highlight
@@ -35,11 +33,6 @@ extension ReactionStrip {
         override func layoutSubviews() {
             super.layoutSubviews()
             image.frame = emojiContainer.bounds
-        }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            image.sd_setImage(with: url)
         }
 
         @available(*, unavailable)
