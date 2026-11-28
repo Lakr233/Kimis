@@ -117,39 +117,27 @@ private class SideBarControlPanelView: UIView {
     init() {
         controlList = [
             .init(
-                target: { LLSplitController(
-                    left: LLNavController(rootViewController: LargeTimelineController()),
-                    right: LLNavController(rootViewController: HashtagTrendController()),
-                ) },
+                target: { SideBarControlPanelView.makeMainScene(LargeTimelineController()) },
                 image: .fluent(.home_filled),
             ),
             .init(
                 target: { LLSplitController(
-                    left: LLNavController(rootViewController: SearchController()),
+                    left: LLNavController(rootViewController: SearchController(showsTrendsShortcut: true)),
                     right: LLNavController(rootViewController: LargeUsersListController()),
                 ) },
                 image: .fluent(.search_filled),
             ),
             .init(
-                target: { LLSplitController(
-                    left: LLNavController(rootViewController: LargeNotificationController()),
-                    right: LLNavController(rootViewController: HashtagTrendController()),
-                ) },
+                target: { SideBarControlPanelView.makeMainScene(LargeNotificationController()) },
                 image: .fluent(.alert_filled),
                 badgePublisher: Account.shared.source?.notifications.$badge,
             ),
             .init(
-                target: { LLSplitController(
-                    left: LLNavController(rootViewController: BookmarkController()),
-                    right: LLNavController(rootViewController: HashtagTrendController()),
-                ) },
+                target: { SideBarControlPanelView.makeMainScene(BookmarkController()) },
                 image: .fluent(.bookmark_filled),
             ),
             .init(
-                target: { LLSplitController(
-                    left: LLNavController(rootViewController: CurrentUserViewController()),
-                    right: LLNavController(rootViewController: HashtagTrendController()),
-                ) },
+                target: { SideBarControlPanelView.makeMainScene(CurrentUserViewController()) },
                 displayingView: AccountAvatarView(),
             ),
             .init(
@@ -204,6 +192,16 @@ private class SideBarControlPanelView: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError()
+    }
+
+    private static func makeMainScene(_ root: ViewController) -> LLSplitController {
+        root.usesReadableContentWidth = true
+        return LLSplitController(
+            left: LLNavController(rootViewController: root),
+            right: LLNavController(rootViewController: HashtagTrendController()),
+            // Keep the inspector factory for reuse without loading it in the live layout.
+            showsRightPanel: false,
+        )
     }
 
     #if DEBUG

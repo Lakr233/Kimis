@@ -12,7 +12,9 @@ private let kSeparatorWidth: CGFloat = 1
 class LLSplitController: ViewController {
     let leftController: UIViewController
     let leftControllerMinWidth: CGFloat
-    let rightController: UIViewController
+    private let makeRightController: () -> UIViewController
+    private lazy var rightController = makeRightController()
+    private let showsRightPanel: Bool
     let rightControllerWidth: CGFloat
 
     let separator: UIView = {
@@ -25,11 +27,18 @@ class LLSplitController: ViewController {
         didSet { updateViewConstraints() }
     }
 
-    init(left: UIViewController, right: UIViewController, leftMinWidth: CGFloat = 550, rightWidth: CGFloat = 350) {
+    init(
+        left: UIViewController,
+        right: @autoclosure @escaping () -> UIViewController,
+        leftMinWidth: CGFloat = 550,
+        rightWidth: CGFloat = 350,
+        showsRightPanel: Bool = true,
+    ) {
         leftController = left
         leftControllerMinWidth = leftMinWidth
-        rightController = right
+        makeRightController = right
         rightControllerWidth = rightWidth
+        self.showsRightPanel = showsRightPanel
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -42,7 +51,13 @@ class LLSplitController: ViewController {
         super.viewDidLoad()
         addChildViewController(leftController, toContainerView: view)
         title = leftController.title
-        view.addSubview(separator)
+        if showsRightPanel {
+            view.addSubview(separator)
+        } else {
+            leftController.view.snp.makeConstraints { make in
+                make.edges.equalToSuperview()
+            }
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -56,6 +71,7 @@ class LLSplitController: ViewController {
     }
 
     func setupConstraints() {
+        guard showsRightPanel else { return }
         if view.size.width > leftControllerMinWidth + rightControllerWidth {
             setupLargeLayout()
         } else {

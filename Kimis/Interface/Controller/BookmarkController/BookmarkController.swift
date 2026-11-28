@@ -31,8 +31,7 @@ class BookmarkController: ViewController {
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview()
-            // respect the horizontal safe area (status bar column and vertical bars on iPhone Duo)
-            make.left.right.equalTo(view.safeAreaLayoutGuide)
+            make.leading.trailing.equalTo(bodyWidthGuide)
         }
 
         tableView.contentInset = .init(top: -1, left: 0, bottom: 0, right: 0)

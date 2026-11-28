@@ -54,7 +54,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
 
         view.addSubview(pager)
         pager.snp.makeConstraints { make in
-            make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
+            make.leading.trailing.equalTo(bodyWidthGuide)
             make.bottom.equalToSuperview()
             if extendsFeedToTopEdge {
                 make.top.equalToSuperview()

@@ -19,7 +19,19 @@ class SearchController: ViewController {
 
     let searchDelegate = SearchDelegate()
 
-    init() {
+    private let showsTrendsShortcut: Bool
+
+    private lazy var trendsButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.setTitle(L10n.text("Trending"), for: .normal)
+        button.tintColor = .accent
+        button.isPointerInteractionEnabled = true
+        button.addTarget(self, action: #selector(openTrends), for: .touchUpInside)
+        return button
+    }()
+
+    init(showsTrendsShortcut: Bool = false) {
+        self.showsTrendsShortcut = showsTrendsShortcut
         super.init(nibName: nil, bundle: nil)
         title = L10n.text("Search")
     }
@@ -107,7 +119,23 @@ class SearchController: ViewController {
         circle.layer.cornerRadius = circle.frame.width / 2
     }
 
+    @objc private func openTrends() {
+        let trends = HashtagTrendController()
+        trends.usesReadableContentWidth = true
+        present(next: trends)
+    }
+
     @objc func searchButtonTapped() {
         searchDelegate.finalizeSearchRequest(text: searchBar.text)
+    }
+}
+
+extension SearchController: LLNavControllerAttachable {
+    func createRightBarView() -> UIView? {
+        showsTrendsShortcut ? trendsButton : nil
+    }
+
+    func determineRightBarWidth() -> CGFloat? {
+        showsTrendsShortcut ? max(44, trendsButton.intrinsicContentSize.width + 16) : nil
     }
 }
