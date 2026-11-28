@@ -68,15 +68,15 @@ extension NoteTableView {
         let label = GlyphixTextLabel()
         let button = UIButton()
 
-        private var _realCount: Int = 0
-
-        var count: Int {
-            set {
-                let next = min(newValue, _realCount)
-                guard next != _realCount else { return }
-                _realCount = next
+        private var _realCount: Int = 0 {
+            didSet {
+                guard _realCount != oldValue else { return }
                 updateCount()
             }
+        }
+
+        var count: Int {
+            set { _realCount = min(newValue, _realCount) }
             get { _realCount }
         }
 
