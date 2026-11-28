@@ -26,6 +26,27 @@ public extension Network {
         sinceId: String?,
         untilId: String?,
     ) -> NoteFetchResult<[NMNote]>? {
+        guard let page = requestForUserTimelinePage(
+            using: endpoint, limit: limit, sinceDate: sinceDate, untilDate: untilDate,
+            sinceId: sinceId, untilId: untilId,
+        ), page.rawIDs.isEmpty || !page.notes.result.isEmpty else { return nil }
+        return page.notes
+    }
+
+    struct TimelinePage {
+        public let rawIDs: [String?]
+        public let notes: NoteFetchResult<[NMNote]>
+    }
+
+    func requestForUserTimelinePage(
+        using endpoint: String,
+        limit: Int,
+        sinceDate: Date? = nil,
+        untilDate: Date? = nil,
+        sinceId: String? = nil,
+        untilId: String? = nil,
+        reportErrors: Bool = true,
+    ) -> TimelinePage? {
         var request: URLRequest
         switch endpoint {
         case "home":
@@ -61,27 +82,26 @@ public extension Network {
             injectBodyForPost(for: &request, with: ["untilId": untilId])
         }
         var responseData: Data?
-        makeRequest(with: request) { data in
+        makeRequest(with: request, reportErrors: reportErrors) { data in
             responseData = data
         }
         guard let responseData, let result = decodeTimelineResponse(responseData) else { return nil }
 
         print("==============================")
-        print("[Timeline Fetch Report] (\(result.result.count + result.extracted.count))")
+        print("[Timeline Fetch Report] (\(result.notes.result.count + result.notes.extracted.count))")
         print("  Request: \(request)")
         print("  Endpoint: \(endpoint)")
-        print("  Fetched Timeline: \(result.result.count)")
-        print("  Extracted: \(result.extracted.count)")
+        print("  Fetched Timeline: \(result.notes.result.count)")
+        print("  Extracted: \(result.notes.extracted.count)")
         print("==============================")
 
         return result
     }
 
-    internal func decodeTimelineResponse(_ data: Data) -> NoteFetchResult<[NMNote]>? {
+    internal func decodeTimelineResponse(_ data: Data) -> TimelinePage? {
         guard let notes = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return nil }
-        let decoded = decodeNoteArray(notes)
-        // Preserve usable notes in a partial response, but never treat an undecodable array as empty.
-        guard notes.isEmpty || !decoded.result.isEmpty else { return nil }
-        return decoded
+        // Keep wire order and the top-level ID even if that note's content cannot decode.
+        // A missing ID stays in place so the walker cannot mistake a partial page for proof.
+        return .init(rawIDs: notes.map { ($0 as? [String: Any])?["id"] as? String }, notes: decodeNoteArray(notes))
     }
 }

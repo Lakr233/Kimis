@@ -45,7 +45,7 @@ extension TimelineFeedView {
         let row = decisionIndex
         var count = 0
         if row > 0 {
-            for ctx in context.prefix(row) where !ctx.kind.isSupplymentKind {
+            for ctx in context.prefix(row) where !ctx.kind.isSupplymentKind && ctx.countsTowardTimelineUnread {
                 count += 1
             }
         }

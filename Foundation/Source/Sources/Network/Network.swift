@@ -241,6 +241,7 @@ public extension Network {
         with request: URLRequest,
         with session: URLSession = .newEphemeral(),
         setTask: (URLSessionDataTask) -> Void = { _ in },
+        reportErrors: Bool = true,
         completion: @escaping (Data) -> Void,
     ) {
         var request = request
@@ -272,7 +273,7 @@ public extension Network {
 
             if let error {
                 if let error = error as? URLError, Self.mutedErrorCodes.contains(error.code) { return }
-                self.errorMessage.send(error.localizedDescription)
+                if reportErrors { self.errorMessage.send(error.localizedDescription) }
                 return
             }
 
@@ -284,11 +285,11 @@ public extension Network {
 
             // Keep recognizing Misskey envelopes, even if a server sends one with a 2xx status.
             if let misskeyError: NMError = self.decodeRequest(with: data) {
-                self.errorMessage.send(misskeyError.errorMessage)
+                if reportErrors { self.errorMessage.send(misskeyError.errorMessage) }
                 return
             }
             if let statusCode, !(200 ..< 300).contains(statusCode) {
-                self.errorMessage.send("HTTP \(statusCode): \(HTTPURLResponse.localizedString(forStatusCode: statusCode))")
+                if reportErrors { self.errorMessage.send("HTTP \(statusCode): \(HTTPURLResponse.localizedString(forStatusCode: statusCode))") }
                 return
             }
 

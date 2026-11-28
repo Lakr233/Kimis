@@ -29,9 +29,13 @@ extension NoteCell {
         enum TimelineID: Hashable {
             case note(TimelineSource.Viewport.Row)
             case separator(UUID)
+            case gap(UUID)
         }
 
         var timelineID: TimelineID?
+        var timelineGap: TimelineSource.Gap?
+        var loadTimelineGap: ((UUID) -> Void)?
+        var countsTowardTimelineUnread = true
 
         struct TimelineRevision: Equatable {
             let snapshotHash: Int?
@@ -59,6 +63,7 @@ extension NoteCell {
             hasher.combine(kind)
             hasher.combine(noteId)
             hasher.combine(connectors)
+            if case let .gap(id) = timelineID { hasher.combine(id) }
         }
 
         static func == (lhs: NoteCell.Context, rhs: NoteCell.Context) -> Bool {

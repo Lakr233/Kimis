@@ -12,6 +12,7 @@ extension NoteCell {
         case abstract
         case separator
         case progress
+        case timelineGap
         case moreHeader
         case main
         case pinned
@@ -27,6 +28,7 @@ extension NoteCell {
             case .abstract: NoteRowPresenter.self
             case .separator: NoteCell.Separator.self
             case .progress: NoteCell.Progress.self
+            case .timelineGap: TimelineGapPresenter.self
             case .moreHeader: MoreHeaderCell.self
             case .main: MainCell.self
             case .pinned: PinnedCell.self
@@ -41,6 +43,7 @@ extension NoteCell {
         var designatedHeight: CGFloat? {
             switch self {
             case .separator: 1
+            case .timelineGap: 60
             case .moreHeader, .moreReplyPadded, .moreReply, .progress: 30
             default: nil
             }
@@ -50,7 +53,7 @@ extension NoteCell {
             switch self {
             case .abstract: true
             case .separator: true
-            case .progress: true
+            case .progress, .timelineGap: true
             case .moreHeader: true
             case .moreReply: true
             default: false

@@ -54,6 +54,15 @@ public extension Source.NetworkWrapper {
         return result.result.map(\.id)
     }
 
+    internal func requestTimelinePage(endpoint: String, untilId: NoteID?, reportErrors: Bool) -> [NoteID?]? {
+        guard let ctx, let page = ctx.network.requestForUserTimelinePage(
+            using: endpoint, limit: 50, untilId: untilId, reportErrors: reportErrors,
+        ) else { return nil }
+        ctx.spider.spidering(page.notes.extracted)
+        ctx.spider.spidering(page.notes.result)
+        return page.rawIDs
+    }
+
     func requestNoteSearch(
         query: String,
         limit: Int = 20,

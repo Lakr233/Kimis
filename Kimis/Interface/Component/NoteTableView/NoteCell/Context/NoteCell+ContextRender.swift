@@ -14,7 +14,7 @@ extension NoteCell.Context {
         switch kind {
         case .abstract: break
         case .separator: break
-        case .progress: break
+        case .progress, .timelineGap: break
         case .moreHeader: break
         case .moreReply: break
         case .moreReplyPadded: break

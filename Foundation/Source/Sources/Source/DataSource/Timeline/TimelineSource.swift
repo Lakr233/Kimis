@@ -20,8 +20,12 @@ public class TimelineSource: ObservableObject {
     let fetcherSenderLock = NSLock()
     let transactionQueue = DispatchQueue(label: "wiki.qaq.timeline.transaction", attributes: .concurrent)
 
+    // Guarded by transactionQueue; tracks only append requests, not gap recovery.
+    var olderPaging = OlderPaging()
+
     // 保存一份缓存的 dataSource
-    var dataSource: DataSource = .init(orderEqualAndBefore: Int.min, nodes: [])
+    var dataSource = DataSource()
+    var coverage = Coverage() // Guarded by transactionQueue.
 
     // 记录全部的 patch
     // UI 层拥有任意时刻的 dataSource 在请求 patches 之后都能构建出最新的 dataSource
@@ -110,7 +114,12 @@ public class TimelineSource: ObservableObject {
 
     @PropertyStorage
     var requestIR: Set<NoteID>
-    // 只保存请求的 note 稍后使用时间对新请求进行过滤时使用
+
+    // The on-disk Set has no gap metadata: persist only the newest contiguous segment.
+    // Older segments and gap positions survive switches during this session, not a relaunch.
+    func saveContiguousCache() {
+        requestIR = Set(coverage.segments.first?.prefix(kMaxTimelineNodeCount) ?? [])
+    }
 
     public enum FetchDirection: String {
         case newer
@@ -124,17 +133,14 @@ public class TimelineSource: ObservableObject {
         _requestIR = .init(key: endpoint.cacheKey, defaultValue: [], storage: cache)
         _pointOfInterest = .init(key: endpoint.focusKey, defaultValue: nil, storage: cache)
 
-        // Keep an upper bound on the number of cached requests resolved on initialization.
-        var initialIR = _requestIR.wrappedValue
-            .compactMap { context.notes.retain($0) }
-            .sorted { $0.date > $1.date }
-        if initialIR.count > kMaxTimelineNodeCount { initialIR.removeLast(initialIR.count - kMaxTimelineNodeCount) }
-        let resolver = NoteTreeResolver(requirements: initialIR.map(\.id), storage: context.notes)
-        let initialBuild = filteringMuted(nodes: resolver.resolve())
+        fetcherQueue.maxConcurrentOperationCount = 1
+        let initialIR = Array(_requestIR.wrappedValue.sorted(by: >).prefix(kMaxTimelineNodeCount))
+        coverage = Coverage(cachedIDs: initialIR)
+        let resolver = NoteTreeResolver(requirements: initialIR, storage: context.notes)
+        let initialBuild = filteringMuted(nodes: resolver.resolve()).map(Row.note)
 
-        print("[*] initialized data source with \(initialBuild.count) nodes and")
-        dataSource = .init(orderEqualAndBefore: orderCounterStart, nodes: initialBuild)
-        patches.append(.init(kind: .replace, order: orderCounterStart, nodes: initialBuild))
+        dataSource = .init(orderEqualAndBefore: orderCounterStart, rows: initialBuild)
+        patches.append(.init(kind: .replace, order: orderCounterStart, rows: initialBuild))
 
         updateAvailable.send(true)
     }
@@ -164,10 +170,13 @@ public class TimelineSource: ObservableObject {
         print("[*] begin delete operation \(noteId)")
         beginTransaction { order in
             let currentDataSource = self.dataSource
-            let remainingNodes = currentDataSource.nodes.filter { !$0.representedNotes().contains(noteId) }
+            let remainingRows = currentDataSource.rows.filter {
+                if case let .note(node) = $0 { return !node.representedNotes().contains(noteId) }
+                return true
+            }
             if self.requestIR.contains(noteId) { self.requestIR.remove(noteId) }
-            guard remainingNodes.count != currentDataSource.nodes.count else { return }
-            self.patches.append(.init(kind: .replace, order: order, nodes: remainingNodes))
+            guard remainingRows.count != currentDataSource.rows.count else { return }
+            self.patches.append(.init(kind: .replace, order: order, rows: remainingRows))
         }
     }
 }

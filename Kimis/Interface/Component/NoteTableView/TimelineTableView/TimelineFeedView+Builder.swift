@@ -30,7 +30,7 @@ extension TimelineFeedView {
             let upstream = timeline.obtainDataSource()
             let compile = PatchResult(
                 order: upstream.orderEqualAndBefore,
-                context: Self.translate(rawNodes: upstream.nodes),
+                context: translate(rows: upstream.rows),
             )
             reloadWithRenderOnly(source: compile, usingWidth: width, copyingContexts: copyingContexts)
         } else {
@@ -61,14 +61,19 @@ extension TimelineFeedView {
 
         var insertContentHeight = false
         var resetToTop = false
-        if patch.kind == .insert {
+        let spliceID: UUID? = if case let .splice(id) = patch.kind { id } else { nil }
+        let preserveViewport = spliceID != nil || (patch.kind == .insert && patch.rows.contains {
+            if case .gap = $0 { return true }
+            return false
+        })
+        if patch.kind == .insert || spliceID != nil {
             var canApply = false
             DispatchQueue.main.asyncAndWait(execute: DispatchWorkItem {
-                canApply = self.canApplyPrepend()
+                canApply = self.canApplyPrepend(includingLegacy: preserveViewport)
             })
             guard canApply else { return false }
         }
-        let ctx = Self.translate(rawNodes: patch.nodes)
+        let ctx = translate(rows: patch.rows, countsTowardUnread: spliceID == nil)
 
         switch patch.kind {
         case .replace:
@@ -83,6 +88,14 @@ extension TimelineFeedView {
                 context: ctx + patchContainer.context,
             )
             insertContentHeight = true
+        case let .splice(gapID):
+            var context = patchContainer.context
+            guard let index = context.firstIndex(where: { $0.timelineID == .gap(gapID) }) else {
+                assertionFailure("Cannot splice a missing timeline gap")
+                return false
+            }
+            context.replaceSubrange(index ... index, with: ctx)
+            patchContainer = .init(order: patch.order, context: context)
         case .append:
             patchContainer = .init(
                 order: patch.order,
@@ -100,11 +113,14 @@ extension TimelineFeedView {
         var applied = false
         let item = DispatchWorkItem {
             guard self.canApplyPagerUpdate(), self.bounds.width == width else { return }
-            guard !insertContentHeight || self.canApplyPrepend() else { return }
+            if insertContentHeight || spliceID != nil {
+                guard self.canApplyPrepend(includingLegacy: preserveViewport) else { return }
+            }
             self.applyDataSource(
                 result,
                 insertContentHeight: insertContentHeight,
                 resetToTop: resetToTop,
+                preserveViewport: preserveViewport,
             )
             self.didRender(usingWidth: width)
             applied = true
@@ -129,7 +145,12 @@ extension TimelineFeedView {
         DispatchQueue.main.asyncAndWait(execute: item)
     }
 
-    func applyDataSource(_ targetResult: PatchResult, insertContentHeight: Bool = false, resetToTop: Bool = false) {
+    func applyDataSource(
+        _ targetResult: PatchResult,
+        insertContentHeight: Bool = false,
+        resetToTop: Bool = false,
+        preserveViewport: Bool = false,
+    ) {
         print("[*] timeline table view calling reload with source order at \(targetResult.order) insert \(insertContentHeight)")
         assert(Thread.isMainThread)
 
@@ -137,7 +158,8 @@ extension TimelineFeedView {
         let previousOffset = scrollView.contentOffset
         let previousHeight = scrollView.contentSize.height
 
-        let retainedViewport = (resetToTop && !isActive) || (shouldRestoreAfterListApply && !resetToTop) ? viewportSnapshot() : nil
+        let retainedViewport = preserveViewport || (resetToTop && !isActive) || (shouldRestoreAfterListApply && !resetToTop)
+            ? viewportSnapshot() : nil
         var focus = previousOffset
 
         display(targetResult, replacing: resetToTop)
@@ -152,11 +174,11 @@ extension TimelineFeedView {
 
             let currentNotes = targetResult
                 .context
-                .count(where: { !$0.kind.isSupplymentKind })
+                .count(where: { !$0.kind.isSupplymentKind && $0.countsTowardTimelineUnread })
 
             let previousNotes = previousResult
                 .context
-                .count(where: { !$0.kind.isSupplymentKind })
+                .count(where: { !$0.kind.isSupplymentKind && $0.countsTowardTimelineUnread })
 
             let newNotesCount = currentNotes - previousNotes
             if newNotesCount > 0 {
@@ -173,15 +195,27 @@ extension TimelineFeedView {
         }
     }
 
-    static func translate(rawNodes: [NoteNode]) -> [NoteCell.Context] {
+    private func translate(rows: [TimelineSource.Row], countsTowardUnread: Bool = true) -> [NoteCell.Context] {
         struct Role: Hashable {
             let noteId: NoteID
             let kind: NoteCell.CellKind
         }
-        return rawNodes.flatMap { node in
+        let timeline = timeline
+        return rows.flatMap { row in
+            let node: NoteNode
+            switch row {
+            case let .gap(gap):
+                let context = NoteCell.Context(kind: .timelineGap)
+                context.timelineID = .gap(gap.id)
+                context.timelineGap = gap
+                context.loadTimelineGap = { [weak timeline] id in timeline?.requestGapFill(id: id) }
+                return [context]
+            case let .note(value): node = value
+            }
             let rows = node.translateToContext()
             var occurrences: [Role: Int] = [:]
             for row in rows {
+                row.countsTowardTimelineUnread = countsTowardUnread
                 guard let noteId = row.noteId else { continue }
                 let role = Role(noteId: noteId, kind: row.kind)
                 let occurrence = occurrences[role, default: 0]

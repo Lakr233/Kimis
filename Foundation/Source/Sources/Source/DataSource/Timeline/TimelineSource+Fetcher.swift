@@ -1,20 +1,13 @@
-//
-//  TimelineSource+Fetcher.swift
-//
-//
-//  Created by Lakr Aream on 2022/11/16.
-//
-
 import Foundation
 
 public extension TimelineSource {
-    /// 此方法将会请求网络 下载时间线 并从时间线解压提取 feed
-    /// 同时会从远端拉取需要的 feed 包含回复和转发 以及上下文
-    /// 在和本地的时间线缓存合并以后会用于展示
-    /// 最后由 buildTimeline 组装成时间线的 UI 界面
-    /// 一次只能有一个刷新请求在跑
     func requestUpdate(direction: FetchDirection) {
         enqueueUpdate(direction: direction, intent: .explicit)
+    }
+
+    /// Page only from the snapshot committed by the visible feed.
+    func requestOlderPage(throughPatch: Int, whileActive: @escaping @MainActor () -> Bool) {
+        enqueueUpdate(direction: .older, intent: .explicit, throughPatch: throughPatch, shouldStart: whileActive)
     }
 
     func requestInitialUpdateIfNeeded() {
@@ -26,141 +19,204 @@ public extension TimelineSource {
         enqueueUpdate(direction: .newer, intent: .warmup)
     }
 
+    func requestGapFill(id: UUID) {
+        DispatchQueue.global().async {
+            self.fetcherSenderLock.lock()
+            defer { self.fetcherSenderLock.unlock() }
+            guard self.ctx?.availableTimelineEndpoints.contains(self.endpoint) == true,
+                  !self.fetcherQueue.operations.contains(where: { ($0 as? Fetcher)?.gapID == id && !$0.isFinished }) else { return }
+            self.fetcherQueue.addOperation(Fetcher(timelineSource: self, direction: .older, gapID: id))
+        }
+    }
+
     private enum UpdateIntent {
         case explicit, initial, warmup
     }
 
-    private func enqueueUpdate(direction: FetchDirection, intent: UpdateIntent) {
+    private func enqueueUpdate(
+        direction: FetchDirection,
+        intent: UpdateIntent,
+        throughPatch: Int? = nil,
+        shouldStart: (@MainActor () -> Bool)? = nil,
+    ) {
         guard !Thread.isMainThread else {
-            DispatchQueue.global().async { self.enqueueUpdate(direction: direction, intent: intent) }
+            DispatchQueue.global().async {
+                self.enqueueUpdate(direction: direction, intent: intent, throughPatch: throughPatch, shouldStart: shouldStart)
+            }
             return
         }
 
-        fetcherSenderLock.lock()
+        if direction == .older {
+            // Scroll hints are disposable, not work to queue behind a refresh.
+            guard fetcherSenderLock.try() else { return }
+        } else {
+            fetcherSenderLock.lock()
+        }
         defer { fetcherSenderLock.unlock() }
         guard ctx?.availableTimelineEndpoints.contains(endpoint) == true else { return }
         if intent == .explicit, direction == .newer {
-            // Pull to refresh still supersedes in-flight work on this feed.
-            fetcherQueue.cancelAllOperations()
-            fetcherQueue.waitUntilAllOperationsAreFinished()
+            // Supersede background/tail work, but don't throw away a reader's gap fill.
+            for case let fetcher as Fetcher in fetcherQueue.operations where fetcher.gapID == nil {
+                fetcher.cancel()
+            }
         } else {
             guard fetcherQueue.operationCount == 0 else { return }
             if intent != .explicit, hasRequestedInitialUpdate { return }
-            if intent == .warmup, !obtainDataSource().nodes.isEmpty { return }
+            if intent == .warmup, !obtainDataSource().rows.isEmpty { return }
         }
-        guard let base = collectExistsDataset() else { return }
         if direction == .newer { hasRequestedInitialUpdate = true }
-        let fetcher = Fetcher(base: base, timelineSource: self, direction: direction)
-        fetcherQueue.addOperation(fetcher)
-    }
-
-    internal func collectExistsDataset() -> ExistedDataSet? {
-        guard let ctx else { return nil }
-        let (IR, nodes) = transactionQueue.sync { (requestIR, dataSource.nodes) }
-        return ExistedDataSet(
-            ctx: ctx,
-            endpoint: endpoint.rawValue,
-            IR: IR,
-            notes: Set<NoteID>(nodes.flatMap { $0.representedNotes() }),
-            anchor: .init(dataset: IR, ctx: ctx),
-        )
+        fetcherQueue.addOperation(Fetcher(
+            timelineSource: self, direction: direction, throughPatch: throughPatch, shouldStart: shouldStart,
+        ))
     }
 }
 
 extension TimelineSource {
-    class Fetcher: Operation {
-        let base: ExistedDataSet
+    final class Fetcher: Operation, @unchecked Sendable {
         weak var timelineSource: TimelineSource?
         let direction: FetchDirection
+        let gapID: UUID?
+        private let throughPatch: Int?
+        private let shouldStart: (@MainActor () -> Bool)?
 
-        init(base: ExistedDataSet, timelineSource: TimelineSource, direction: FetchDirection) {
-            self.base = base
+        init(
+            timelineSource: TimelineSource,
+            direction: FetchDirection,
+            gapID: UUID? = nil,
+            throughPatch: Int? = nil,
+            shouldStart: (@MainActor () -> Bool)? = nil,
+        ) {
             self.timelineSource = timelineSource
             self.direction = direction
-
+            self.gapID = gapID
+            self.throughPatch = throughPatch
+            self.shouldStart = shouldStart
             super.init()
         }
 
         override func main() {
-            usleep(20000)
-            guard !isCancelled, let timelineSource,
-                  base.ctx.availableTimelineEndpoints.contains(timelineSource.endpoint) else { return }
-            timelineSource.updating = true
-            defer { timelineSource.updating = false }
-            if direction == .newer { timelineSource.publishLatestFetchState(.loading) }
-            if let outcome = workItemRequestUpdate(), !isCancelled, direction == .newer {
-                timelineSource.publishLatestFetchState(outcome)
+            guard !isCancelled, let timeline = timelineSource, let ctx = timeline.ctx,
+                  ctx.availableTimelineEndpoints.contains(timeline.endpoint) else { return }
+            let (coverage, snapshot, lineage, canPageTail) = timeline.transactionQueue.sync {
+                let coverage = timeline.coverage
+                let snapshot = timeline.dataSource
+                let lineage = timeline.patches.last(where: { $0.kind == .replace })?.order ?? Int.min
+                var canPageTail = false
+                if gapID == nil, direction == .older, let cursor = coverage.segments.last?.last,
+                   throughPatch == nil || throughPatch == snapshot.orderEqualAndBefore {
+                    canPageTail = timeline.olderPaging.canRequest(
+                        cursor: cursor, lineage: lineage, now: ProcessInfo.processInfo.systemUptime,
+                    )
+                }
+                return (coverage, snapshot, lineage, canPageTail)
+            }
+            let represented = Set(snapshot.rows.flatMap { row -> [NoteID] in
+                if case let .note(node) = row { return node.representedNotes() }
+                return []
+            })
+
+            if let gapID {
+                guard let index = coverage.gapIDs.firstIndex(of: gapID) else { return }
+                fillGap(gapID, at: index, coverage: coverage, represented: represented, timeline: timeline, ctx: ctx)
+                return
+            }
+
+            if direction == .older {
+                guard canPageTail else { return }
+                // The reader can switch feeds before a disposable scroll hint starts.
+                if let shouldStart, !DispatchQueue.main.sync(execute: { shouldStart() }) { return }
+                guard !isCancelled else { return }
+            }
+
+            timeline.updating = true
+            defer { timeline.updating = false }
+            if direction == .newer { timeline.publishLatestFetchState(.loading) }
+            let outcome = update(coverage: coverage, represented: represented, timeline: timeline, ctx: ctx)
+            guard !isCancelled else { return }
+            if direction == .newer {
+                timeline.publishLatestFetchState(outcome)
+            } else if let tail = coverage.segments.last?.last {
+                timeline.recordOlderPage(outcome, cursor: tail, lineage: lineage)
             }
         }
 
-        deinit { print("[*] TimelineSource.Fetcher calling deinit") }
-
-        private func workItemRequestUpdate() -> LatestFetchState? {
-            guard let downloadResult = base.ctx.req.requestTimeline(
-                endpoint: base.endpoint,
-                untilId: direction == .older ? base.anchor?.oldest.id : NoteID?.none,
-            ) else { return .failed }
-            guard !isCancelled else { return nil }
-            guard !downloadResult.isEmpty else { return .empty }
-
-            let downloadAnchor = Anchor(dataset: downloadResult, ctx: base.ctx)
-            let inheritExists: Bool = switch direction {
-            case .older:
-                true
-            case .newer:
-                downloadAnchor?.hasIntersection(to: base.anchor, withinCtx: base.ctx)
-                    ?? false
+        private func update(coverage: Coverage, represented: Set<NoteID>, timeline: TimelineSource, ctx: Source) -> LatestFetchState {
+            let isNewer = direction == .newer
+            let top = coverage.segments.first ?? []
+            let tail = coverage.segments.last?.last
+            let outcome = CatchUp.run(
+                untilId: isNewer ? nil : tail,
+                toward: isNewer ? top : [],
+                budget: isNewer ? CatchUp.requestBudget : 1,
+                isCancelled: { self.isCancelled },
+            ) { cursor in
+                ctx.req.requestTimelinePage(endpoint: timeline.endpoint.rawValue, untilId: cursor, reportErrors: !isNewer || cursor == nil)
             }
-
-            // 拉取额外的数据通常要消耗一段时间走网络请求
-            requestExtraNoteInfo(with: downloadResult)
-            guard !isCancelled else { return nil }
-
-            // 打开全部的 node 来做去重
-
-            let constructorIR = downloadResult.filter { id in
-                // remove duplicates
-                if base.notes.contains(id) { return false }
-                guard let note = base.ctx.notes.retain(id) else { return false }
-                // do not put strange item back!
-                guard let anchor = base.anchor else { return true }
-                switch direction {
-                case .newer: return note.date > anchor.newest.date
-                case .older: return note.date < anchor.oldest.date
+            guard !isCancelled else { return .failed }
+            guard !outcome.ids.isEmpty else {
+                switch outcome.stop {
+                case .empty: return .empty
+                case .connected: return .noVisibleNotes
+                case .repeated where !isNewer: return .noVisibleNotes
+                default: return .failed
                 }
             }
 
-            guard !constructorIR.isEmpty else { return .noVisibleNotes }
-            guard !isCancelled else { return nil }
-
-            let resolver = NoteTreeResolver(requirements: constructorIR, storage: base.ctx.notes)
-            let firstReolve = resolver.resolve()
-
-            guard !isCancelled, let timelineSource else { return nil } // last check
-
-            let nodeResult = timelineSource.filteringMuted(nodes: firstReolve)
-            guard !nodeResult.isEmpty else { return .noVisibleNotes }
-
-            var newIR = inheritExists ? base.IR : []
-            downloadResult.forEach { newIR.insert($0) }
-
-            timelineSource.beginTransaction { order in
-                print("IR checking \(timelineSource.requestIR.count) -> \(newIR.count)")
-
-                timelineSource.requestIR = newIR
-                guard inheritExists else {
-                    timelineSource.patches.append(.init(kind: .replace, order: order, nodes: nodeResult))
-                    return
-                }
-                switch self.direction {
-                case .newer: timelineSource.patches.append(.init(kind: .insert, order: order, nodes: nodeResult))
-                case .older: timelineSource.patches.append(.init(kind: .append, order: order, nodes: nodeResult))
-                }
+            let ids = outcome.ids.filter { !represented.contains($0) }
+            // Normal tail paging still enriches missing thread context. Refresh and gap
+            // fills use embedded/local context only, so no hidden requests exceed the cap.
+            if !isNewer { requestExtraNoteInfo(with: ids, ctx: ctx) }
+            var rows = resolve(ids, timeline: timeline, ctx: ctx)
+            let newGap = isNewer && !top.isEmpty && outcome.stop != .connected ? UUID() : nil
+            if let newGap {
+                rows.append(.gap(.init(id: newGap, state: outcome.stop == .budget ? .ready : .retry)))
             }
-            return .content(throughPatch: timelineSource.obtainDataSource().orderEqualAndBefore)
+
+            var patchOrder: Int?
+            timeline.beginTransaction { order in
+                guard !self.isCancelled else { return }
+                if isNewer { timeline.coverage.prepend(outcome.ids, gapID: newGap) }
+                else { timeline.coverage.append(outcome.ids) }
+                timeline.saveContiguousCache()
+                guard !rows.isEmpty else { return }
+                timeline.patches.append(.init(kind: isNewer ? .insert : .append, order: order, rows: rows))
+                patchOrder = order
+            }
+            return patchOrder.map { .content(throughPatch: $0) } ?? .noVisibleNotes
         }
 
-        func requestExtraNoteInfo(with items: [NoteID]) {
+        private func fillGap(_ id: UUID, at index: Int, coverage: Coverage, represented: Set<NoteID>, timeline: TimelineSource, ctx: Source) {
+            timeline.beginTransaction { order in
+                timeline.patches.append(.init(kind: .splice(gapID: id), order: order, rows: [.gap(.init(id: id, state: .loading))]))
+            }
+            let outcome = CatchUp.run(
+                untilId: coverage.segments[index].last,
+                toward: coverage.segments[index + 1],
+                isCancelled: { self.isCancelled },
+            ) { cursor in
+                ctx.req.requestTimelinePage(endpoint: timeline.endpoint.rawValue, untilId: cursor, reportErrors: false)
+            }
+            let connected = !isCancelled && outcome.stop == .connected
+            let accepted = isCancelled ? [] : outcome.ids
+            var rows = resolve(accepted.filter { !represented.contains($0) }, timeline: timeline, ctx: ctx)
+            if !connected {
+                rows.append(.gap(.init(id: id, state: outcome.stop == .budget ? .ready : .retry)))
+            }
+            timeline.beginTransaction { order in
+                timeline.coverage.fill(at: index, with: accepted, connected: connected)
+                timeline.saveContiguousCache()
+                timeline.patches.append(.init(kind: .splice(gapID: id), order: order, rows: rows))
+            }
+        }
+
+        private func resolve(_ ids: [NoteID], timeline: TimelineSource, ctx: Source) -> [Row] {
+            guard !ids.isEmpty else { return [] }
+            let storedIDs = ids.filter { ctx.notes.retain($0) != nil }
+            let resolver = NoteTreeResolver(requirements: storedIDs, storage: ctx.notes)
+            return timeline.filteringMuted(nodes: resolver.resolve()).map(Row.note)
+        }
+
+        private func requestExtraNoteInfo(with items: [NoteID], ctx: Source) {
             let sem = DispatchSemaphore(value: 5)
             let group = DispatchGroup()
             for nid in items {
@@ -172,13 +228,13 @@ extension TimelineSource {
                         group.leave()
                     }
                     guard !self.isCancelled else { return }
-                    self.requestExtraNoteInfoForReply(withNoteId: nid)
+                    self.requestExtraNoteInfoForReply(withNoteId: nid, ctx: ctx)
                 }
             }
             group.wait()
         }
 
-        private func requestExtraNoteInfoForReply(withNoteId noteId: NoteID, searchDepth: Int = 0) {
+        private func requestExtraNoteInfoForReply(withNoteId noteId: NoteID, ctx: Source, searchDepth: Int = 0) {
             /*
 
              拉取额外数据 流程说明 对应处理三种嘟文 note, renote, reply
@@ -205,14 +261,14 @@ extension TimelineSource {
 
             // 先拿到数据
             var note: Note?
-            if let retainNote = base.ctx.notes.retain(noteId) {
+            if let retainNote = ctx.notes.retain(noteId) {
                 note = retainNote
             } else { // request to get
-                if let rawNote = base.ctx.network.requestForNote(with: noteId) {
+                if let rawNote = ctx.network.requestForNote(with: noteId) {
                     print("[*] requesting extra note remote info with id \(noteId)")
-                    base.ctx.spider.spidering(rawNote)
+                    ctx.spider.spidering(rawNote)
                 }
-                if let retainNote = base.ctx.notes.retain(noteId) {
+                if let retainNote = ctx.notes.retain(noteId) {
                     note = retainNote
                 }
             }
@@ -224,99 +280,12 @@ extension TimelineSource {
             // 仅处理回复的消息 并且没有超出拉取限制
             if let inReplyTo = note.replyId, searchDepth < 3 {
                 // 递归下载新数据
-                requestExtraNoteInfoForReply(withNoteId: inReplyTo, searchDepth: searchDepth + 1)
+                requestExtraNoteInfoForReply(withNoteId: inReplyTo, ctx: ctx, searchDepth: searchDepth + 1)
             }
             if let inRenoteTo = note.renoteId, searchDepth < 3 {
                 // 递归下载新数据 renote 只下载一条
-                requestExtraNoteInfoForReply(withNoteId: inRenoteTo, searchDepth: searchDepth + 100_000)
+                requestExtraNoteInfoForReply(withNoteId: inRenoteTo, ctx: ctx, searchDepth: searchDepth + 100_000)
             }
         }
     }
 }
-
-extension TimelineSource {
-    struct ExistedDataSet {
-        let ctx: Source
-        let endpoint: String
-        let IR: Set<NoteID>
-        let notes: Set<NoteID>
-        let anchor: Anchor?
-
-        init(ctx: Source, endpoint: String, IR: Set<NoteID>, notes: Set<NoteID>, anchor: Anchor?) {
-            self.ctx = ctx
-            self.endpoint = endpoint
-            self.IR = IR
-            self.notes = notes
-            self.anchor = anchor
-        }
-    }
-}
-
-extension TimelineSource {
-    struct Anchor {
-        struct AnchorElement {
-            let id: NoteID
-            let date: Date
-        }
-
-        let oldest: AnchorElement
-        let newest: AnchorElement
-
-        init(oldest: AnchorElement, newest: AnchorElement) {
-            self.oldest = oldest
-            self.newest = newest
-
-            assert(oldest.date <= newest.date)
-        }
-
-        init?(dataset: [NoteID], ctx: Source) {
-            self.init(dataset: Set<NoteID>(dataset), ctx: ctx)
-        }
-
-        init?(dataset: Set<NoteID>, ctx: Source) {
-            var dataset = dataset
-            var head: Note?
-            while head == nil, !dataset.isEmpty {
-                head = ctx.notes.retain(dataset.removeFirst())
-            }
-            guard let head else { return nil }
-
-            var oldestFeedID: NoteID = head.noteId
-            var oldestFeedDate: Date = head.date
-            var newestFeedID: NoteID = head.noteId
-            var newestFeedDate: Date = head.date
-
-            for noteId in dataset {
-                guard let note = ctx.notes.retain(noteId) else { continue }
-                if note.date > newestFeedDate {
-                    newestFeedDate = note.date
-                    newestFeedID = note.noteId
-                }
-                if note.date < oldestFeedDate {
-                    oldestFeedDate = note.date
-                    oldestFeedID = note.noteId
-                }
-            }
-
-            self.init(
-                oldest: .init(id: oldestFeedID, date: oldestFeedDate),
-                newest: .init(id: newestFeedID, date: newestFeedDate),
-            )
-        }
-
-        func hasIntersection(to IR: Set<NoteID>?, withinCtx ctx: Source) -> Bool {
-            guard let IR else { return false }
-            guard let compare = Anchor(dataset: IR, ctx: ctx) else { return false }
-            return hasIntersection(to: compare, withinCtx: ctx)
-        }
-
-        func hasIntersection(to anotherAnchor: Self?, withinCtx _: Source) -> Bool {
-            guard let compare = anotherAnchor else { return false }
-            let rangeA = oldest.date ... newest.date
-            let rangeB = compare.oldest.date ... compare.newest.date
-            return rangeA.overlaps(rangeB)
-        }
-    }
-}
-
-extension TimelineSource.Fetcher: @unchecked Sendable {}

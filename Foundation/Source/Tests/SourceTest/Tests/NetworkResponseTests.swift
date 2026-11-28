@@ -1,6 +1,6 @@
 import Combine
 import Foundation
-import Network
+@testable import Network
 import XCTest
 
 final class NetworkResponseTests: XCTestCase {
@@ -14,6 +14,23 @@ final class NetworkResponseTests: XCTestCase {
     {"error":{"id":"3d81ceae-475f-4600-b2a8-2bc116157532","code":"INVALID_PARAM","kind":"client",
     "message":"Invalid param.","info":{"param":"#/properties/limit/type","reason":"must be integer"}}}
     """
+
+    func testTimelinePageKeepsTopLevelRawIDsEvenWhenContentsCannotDecode() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.invalid"))
+        let network = Network(base: url, credential: "")
+        let json = Data(#"[{"id":"009","reply":{"id":"001"}},{"id":"008"},{"text":"bad"},{"id":"007"}]"#.utf8)
+        let page = try XCTUnwrap(network.decodeTimelineResponse(json))
+        XCTAssertEqual(page.rawIDs, ["009", "008", nil, "007"])
+        XCTAssertTrue(page.notes.result.isEmpty)
+        XCTAssertEqual(try XCTUnwrap(network.decodeTimelineResponse(Data("[]".utf8))).rawIDs, [])
+        XCTAssertNil(network.decodeTimelineResponse(Data("{}".utf8)))
+    }
+
+    func testSilentGapRequestDoesNotEmitGlobalError() throws {
+        let result = try perform(status: 429, body: rateLimit, reportErrors: false)
+        XCTAssertTrue(result.bodies.isEmpty)
+        XCTAssertTrue(result.errors.isEmpty)
+    }
 
     func testSuccessfulResponseDeliversBody() throws {
         let body = "{\"id\":\"note\"}"
@@ -73,6 +90,7 @@ final class NetworkResponseTests: XCTestCase {
         status: Int = 200,
         body: String? = nil,
         transportError: URLError? = nil,
+        reportErrors: Bool = true,
     ) throws -> (bodies: [Data], errors: [String]) {
         let url = try XCTUnwrap(URL(string: "https://example.invalid/api/notes/show"))
         let network = Network(base: url, credential: "")
@@ -88,7 +106,7 @@ final class NetworkResponseTests: XCTestCase {
         var errors: [String] = []
         let subscription = network.errorMessage.sink { errors.append($0) }
         defer { subscription.cancel() }
-        network.makeRequest(with: request, with: session) { bodies.append($0) }
+        network.makeRequest(with: request, with: session, reportErrors: reportErrors) { bodies.append($0) }
         return (bodies, errors)
     }
 }

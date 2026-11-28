@@ -40,7 +40,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     let pullToRefresh = UIRefreshControl()
     private(set) var isActive = false
     private(set) var allowsRowImages = false
-    private var nextPageRequestTime: TimeInterval = 0
+    private var canPageDuringScroll = false
     private let viewportOwner = UUID()
     private var pendingViewport: TimelineSource.Viewport?
     private var renderedWidth: CGFloat = 0
@@ -92,6 +92,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         scrollView.alwaysBounceVertical = true
         scrollView.scrollsToTop = false
         scrollView.refreshControl = pullToRefresh
+        scrollView.panGestureRecognizer.addTarget(self, action: #selector(trackPagingGesture(_:)))
         pullToRefresh.addTarget(self, action: #selector(refreshControlValueChanged), for: .valueChanged)
         legacyTable?.$scrollLocation
             .sink { [weak self] in self?.scrollLocation = $0 }
@@ -146,6 +147,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
             rememberViewport()
         }
         isActive = active
+        canPageDuringScroll = false
         scrollView.scrollsToTop = active
         if active { prepareStoredViewport() }
     }
@@ -162,6 +164,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         // Both recognizers can begin without a failure dependency. If the
         // pager accepts a horizontal start, stop the simultaneous list pan.
         list?.scrollView.panGestureRecognizer.isEnabled = !deferred
+        if deferred { canPageDuringScroll = false }
         if !deferred { list?.setUpdating(isFetchProgressVisible) }
         if !deferred, needsRenderAfterPaging {
             needsRenderAfterPaging = false
@@ -175,15 +178,27 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         return false
     }
 
-    func canApplyPrepend() -> Bool {
+    private func readerOwnsOffset(includingLegacy: Bool) -> Bool {
+        if let list { return list.readerOwnsOffset }
+        return includingLegacy && (scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating)
+    }
+
+    func canApplyPrepend(includingLegacy: Bool = false) -> Bool {
         guard canApplyPagerUpdate() else { return false }
-        guard list?.readerOwnsOffset == true else { return true }
+        guard !readerOwnsOffset(includingLegacy: includingLegacy) else {
+            deferUntilReaderSettles(includingLegacy: includingLegacy)
+            return false
+        }
+        return true
+    }
+
+    private func deferUntilReaderSettles(includingLegacy: Bool) {
         // Keep the patch uncommitted; replay from the last order after vertical
         // ownership ends. A touch can interrupt deceleration without a delegate callback.
         if prependSettlementTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] timer in
                 guard let self else { timer.invalidate(); return }
-                guard list?.readerOwnsOffset != true else { return }
+                guard !readerOwnsOffset(includingLegacy: includingLegacy) else { return }
                 timer.invalidate()
                 prependSettlementTimer = nil
                 if canApplyPagerUpdate() { refreshCaller.send(true) }
@@ -191,22 +206,48 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
             prependSettlementTimer = timer
             RunLoop.main.add(timer, forMode: .common)
         }
-        return false
+    }
+
+    @objc private func trackPagingGesture(_ pan: UIPanGestureRecognizer) {
+        switch pan.state {
+        case .began:
+            canPageDuringScroll = isActive && !defersPagerUpdates
+        case .ended:
+            if pan.velocity(in: scrollView).y >= 0 { canPageDuringScroll = false }
+        case .cancelled, .failed:
+            canPageDuringScroll = false
+        default:
+            break
+        }
     }
 
     func didScrollVertically() {
         guard isActive, window != nil else { return }
         if scrollView.isDragging || scrollView.isDecelerating { pendingViewport = nil }
         if !usesList { onViewportScroll?(scrollView) }
-        guard scrollView.isDragging || scrollView.isDecelerating, !timeline.updating, !patchResult.context.isEmpty,
-              scrollView.contentOffset.y >= -scrollView.adjustedContentInset.top else { return }
-        if scrollView.isDragging, scrollView.panGestureRecognizer.velocity(in: scrollView).y > 0 { return }
-        let bottom = scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - bounds.height
-        guard scrollView.contentOffset.y >= bottom - 10 else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now >= nextPageRequestTime else { return }
-        nextPageRequestTime = now + 2
-        timeline.requestUpdate(direction: .older)
+        guard canPageDuringScroll, !defersPagerUpdates, !pullToRefresh.isRefreshing, !timeline.updating,
+              scrollView.isDragging || scrollView.isDecelerating else { return }
+        if scrollView.isDragging, scrollView.panGestureRecognizer.velocity(in: scrollView).y >= 0 { return }
+
+        // Both surfaces expose their note-row geometry. Measure to the last row,
+        // not the footer or bottom bounce, and scale the lead with the viewport.
+        let lastRow = patchResult.context.count // row zero is the permanent separator
+        let insets = scrollView.adjustedContentInset
+        let viewportHeight = scrollView.bounds.height - insets.top - insets.bottom
+        guard lastRow > 0, viewportHeight > 0, !visibleRows.isEmpty,
+              scrollView.contentOffset.y >= -insets.top else { return }
+        let tail = rowRect(at: lastRow)
+        let viewportBottom = scrollView.contentOffset.y + scrollView.bounds.height - insets.bottom
+        guard tail.maxY > 0, tail.maxY - viewportBottom <= 1.5 * viewportHeight else { return }
+
+        // No timer or completion callback can chain requests while parked at the
+        // tail. A new drag is needed even if this page completes during momentum.
+        canPageDuringScroll = false
+        let order = patchResult.order
+        timeline.requestOlderPage(throughPatch: order) { [weak self] in
+            guard let self else { return false }
+            return isActive && window != nil && !defersPagerUpdates && patchResult.order == order
+        }
     }
 
     @objc private func refreshControlValueChanged() {
@@ -223,8 +264,15 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         guard !patchResult.context.isEmpty, bounds.width > 0 else { return nil }
         let visibleTop = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
         let rows = context
-        let row = visibleRows.first { index in
+        let visible = visibleRows
+        let visibleNote = visible.first { index in
             rows[safe: index]?.noteId != nil && (!usesList || rowRect(at: index).maxY > visibleTop)
+        }
+        // When a gap is the only visible row, pin to its older neighbor instead
+        // of an absolute offset that would point into the incoming page.
+        let row = visibleNote ?? visible.first(where: { rows[safe: $0]?.timelineGap != nil }).flatMap { gap in
+            rows.indices.dropFirst(gap + 1).first { rows[$0].noteId != nil }
+                ?? rows.indices.prefix(gap).last { rows[$0].noteId != nil }
         }
         let anchor = row.flatMap { index -> TimelineSource.Viewport.Row? in
             guard index > 0, let item = rows[safe: index], let noteId = item.noteId else { return nil }
@@ -272,6 +320,9 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
             let copy = NoteCell.Context(kind: item.kind, noteId: item.noteId, connectors: item.connectors)
             copy.source = item.source
             copy.timelineID = item.timelineID
+            copy.timelineGap = item.timelineGap
+            copy.loadTimelineGap = item.loadTimelineGap
+            copy.countsTowardTimelineUnread = item.countsTowardTimelineUnread
             copy.disablePaddingAfter = item.disablePaddingAfter
             copy.disableRenoteOptomization = item.disableRenoteOptomization
             copy.disableOperationStrip = item.disableOperationStrip

@@ -137,6 +137,7 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
     private var presenter: NoteRowPresenter?
     private(set) var representedID: TimelineListSurface.Row.ID?
     private var revision: NoteCell.Context.TimelineRevision?
+    private var gapState: TimelineSource.Gap.State?
     private var kind: NoteCell.CellKind?
     private var noteID: NoteID?
     private var onSelect: ((NoteID) -> Void)?
@@ -171,6 +172,7 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
         tap.isEnabled = false
         representedID = nil
         revision = nil
+        gapState = nil
         noteID = nil
         onSelect = nil
         presenter?.prepareForReuse()
@@ -178,8 +180,9 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
     }
 
     func load(_ context: NoteCell.Context, id: TimelineListSurface.Row.ID, onSelect: ((NoteID) -> Void)?) {
-        guard representedID != id || revision != context.timelineRevision else { return }
+        guard representedID != id || revision != context.timelineRevision || gapState != context.timelineGap?.state else { return }
         let identityChanged = representedID != id
+        gapState = context.timelineGap?.state
         representedID = id
         revision = context.timelineRevision
         if context.kind != kind {
@@ -270,4 +273,49 @@ private final class FooterRow: ListRowView {
         if count > 0, updating { progress.animate() } else { progress.stopAnimate() }
         setNeedsLayout()
     }
+}
+
+/// An inline, independently accessible control shared by ListViewKit and UITableView.
+final class TimelineGapPresenter: NoteRowPresenter {
+    private let button = UIButton(type: .system)
+    private var action: (() -> Void)?
+
+    required init(frame: CGRect) {
+        super.init(frame: frame)
+        container.addSubview(button)
+        button.addTarget(self, action: #selector(loadMore), for: .touchUpInside)
+        button.accessibilityIdentifier = "TimelineGapLoadMore"
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        button.frame = container.bounds.insetBy(dx: 12, dy: 6)
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        action = nil
+    }
+
+    override func load(data: NoteCell.Context) {
+        super.load(data: data)
+        guard let gap = data.timelineGap else { return }
+        let loading = gap.state == .loading
+        var config = UIButton.Configuration.tinted()
+        config.title = switch gap.state {
+        case .ready: L10n.text("Load More")
+        case .loading: L10n.text("Loading timeline")
+        case .retry: L10n.text("Retry")
+        }
+        config.showsActivityIndicator = loading
+        config.imagePadding = 8
+        button.configuration = config
+        button.accessibilityLabel = L10n.text("Load More Timeline Posts")
+        button.accessibilityValue = gap.state == .ready ? nil : config.title
+        button.isEnabled = !loading
+        action = { [load = data.loadTimelineGap] in load?(gap.id) }
+    }
+
+    @objc private func loadMore() { action?() }
 }
