@@ -103,6 +103,12 @@ final class TimelineListSurface {
         }
     }
 
+    func forEachMountedPresenter(_ action: (NoteRowPresenter) -> Void) {
+        for case let row as NoteRow in list.visibleRowViews {
+            if let presenter = row.presenter { action(presenter) }
+        }
+    }
+
     func refreshImageVisibility() {
         for case let row as NoteRow in list.visibleRowViews { row.refreshImageVisibility() }
     }
@@ -134,10 +140,9 @@ final class TimelineListSurface {
 }
 
 private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
-    private var presenter: NoteRowPresenter?
+    private(set) var presenter: NoteRowPresenter?
     private(set) var representedID: TimelineListSurface.Row.ID?
     private var revision: NoteCell.Context.TimelineRevision?
-    private var gapState: TimelineSource.Gap.State?
     private var kind: NoteCell.CellKind?
     private var noteID: NoteID?
     private var onSelect: ((NoteID) -> Void)?
@@ -172,7 +177,6 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
         tap.isEnabled = false
         representedID = nil
         revision = nil
-        gapState = nil
         noteID = nil
         onSelect = nil
         presenter?.prepareForReuse()
@@ -180,9 +184,8 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
     }
 
     func load(_ context: NoteCell.Context, id: TimelineListSurface.Row.ID, onSelect: ((NoteID) -> Void)?) {
-        guard representedID != id || revision != context.timelineRevision || gapState != context.timelineGap?.state else { return }
+        guard representedID != id || revision != context.timelineRevision else { return }
         let identityChanged = representedID != id
-        gapState = context.timelineGap?.state
         representedID = id
         revision = context.timelineRevision
         if context.kind != kind {
@@ -275,48 +278,50 @@ private final class FooterRow: ListRowView {
     }
 }
 
-/// An inline, independently accessible control shared by ListViewKit and UITableView.
+/// No idle control or label. Both surfaces mount this same network indicator.
 final class TimelineGapPresenter: NoteRowPresenter {
-    private let button = UIButton(type: .system)
-    private var action: (() -> Void)?
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private var gapID: UUID?
 
     required init(frame: CGRect) {
         super.init(frame: frame)
-        container.addSubview(button)
-        button.addTarget(self, action: #selector(loadMore), for: .touchUpInside)
-        button.accessibilityIdentifier = "TimelineGapLoadMore"
-        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        isUserInteractionEnabled = false
+        spinner.color = .secondaryLabel
+        spinner.hidesWhenStopped = true
+        spinner.accessibilityIdentifier = "TimelineGapSpinner"
+        spinner.accessibilityLabel = L10n.text("Loading timeline")
+        spinner.isAccessibilityElement = true
+        container.addSubview(spinner)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        button.frame = container.bounds.insetBy(dx: 12, dy: 6)
+        spinner.center = CGPoint(x: container.bounds.midX, y: container.bounds.midY)
+        refreshSpinner()
     }
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        action = nil
+        gapID = nil
+        spinner.stopAnimating()
     }
 
     override func load(data: NoteCell.Context) {
         super.load(data: data)
-        guard let gap = data.timelineGap else { return }
-        let loading = gap.state == .loading
-        var config = UIButton.Configuration.tinted()
-        config.title = switch gap.state {
-        case .ready: L10n.text("Load More")
-        case .loading: L10n.text("Loading timeline")
-        case .retry: L10n.text("Retry")
-        case .unavailable: L10n.text("More posts unavailable")
-        }
-        config.showsActivityIndicator = loading
-        config.imagePadding = 8
-        button.configuration = config
-        button.accessibilityLabel = gap.state == .unavailable ? config.title : L10n.text("Load More Timeline Posts")
-        button.accessibilityValue = gap.state == .loading || gap.state == .retry ? config.title : nil
-        button.isEnabled = gap.state == .ready || gap.state == .retry
-        action = { [load = data.loadTimelineGap] in load?(gap.id) }
+        gapID = data.timelineGap?.id
+        refreshSpinner()
     }
 
-    @objc private func loadMore() { action?() }
+    func refreshSpinner() {
+        var ancestor = superview
+        while let view = ancestor {
+            if let feed = view as? TimelineFeedView {
+                if let gapID, feed.showsGapSpinner(for: gapID) { spinner.startAnimating() }
+                else { spinner.stopAnimating() }
+                return
+            }
+            ancestor = view.superview
+        }
+        spinner.stopAnimating()
+    }
 }

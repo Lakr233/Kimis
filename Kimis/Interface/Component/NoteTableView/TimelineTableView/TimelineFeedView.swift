@@ -48,6 +48,12 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     @Published private(set) var defersPagerUpdates = false
     private var needsRenderAfterPaging = false
     private var prependSettlementTimer: Timer?
+    private var gapRows: [(index: Int, gap: TimelineSource.Gap)] = []
+    private var gapAttempts: [UUID: Int] = [:]
+    private var requestedGapID: UUID?
+    private var awaitingGapSplice: Int?
+    private var gapCheckScheduled = false
+    private static let gapBatchesPerApproach = 3
 
     struct PatchResult: Equatable {
         let order: Int
@@ -112,6 +118,12 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
 
     deinit { prependSettlementTimer?.invalidate() }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { gapAttempts.removeAll() }
+        scheduleGapCheck()
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         scrollLocation = scrollView.contentOffset
         // Drive the header from the actual UIKit scroll frame, including on Duo.
@@ -126,6 +138,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         super.layoutSubviews()
         if layoutWidth != bounds.width { layoutWidth = bounds.width }
         refreshImageVisibility()
+        scheduleGapCheck()
     }
 
     func setRowImagesAllowed(_ allowed: Bool) {
@@ -150,6 +163,9 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         canPageDuringScroll = false
         scrollView.scrollsToTop = active
         if active { prepareStoredViewport() }
+        else { gapAttempts.removeAll() }
+        refreshGapSpinners()
+        scheduleGapCheck()
     }
 
     func prepareStoredViewport() {
@@ -165,7 +181,11 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         // pager accepts a horizontal start, stop the simultaneous list pan.
         list?.scrollView.panGestureRecognizer.isEnabled = !deferred
         if deferred { canPageDuringScroll = false }
-        if !deferred { list?.setUpdating(isFetchProgressVisible) }
+        if !deferred {
+            list?.setUpdating(isFetchProgressVisible)
+            scheduleGapCheck()
+        }
+        refreshGapSpinners()
         if !deferred, needsRenderAfterPaging {
             needsRenderAfterPaging = false
             refreshCaller.send(true)
@@ -225,6 +245,10 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         guard isActive, window != nil else { return }
         if scrollView.isDragging || scrollView.isDecelerating { pendingViewport = nil }
         if !usesList { onViewportScroll?(scrollView) }
+        if !gapRows.isEmpty {
+            forgetDepartedGaps()
+            scheduleGapCheck()
+        }
         guard canPageDuringScroll, !defersPagerUpdates, !pullToRefresh.isRefreshing, !timeline.updating,
               scrollView.isDragging || scrollView.isDecelerating else { return }
         if scrollView.isDragging, scrollView.panGestureRecognizer.velocity(in: scrollView).y >= 0 { return }
@@ -262,12 +286,121 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     }
 
     @objc private func refreshControlValueChanged() {
-        let timeline = timeline
+        gapAttempts.removeAll()
+        timeline.requestUpdate(direction: .newer)
         withMainActor(delay: 1) { [weak self] in
             self?.pullToRefresh.endRefreshing()
+            self?.scheduleGapCheck()
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { [weak timeline] in
-            timeline?.requestUpdate(direction: .newer)
+    }
+
+    private var gapViewport: CGRect? {
+        guard isActive, !defersPagerUpdates, let window,
+              window.windowScene?.activationState == .foregroundActive else { return nil }
+        var visible = convert(bounds, to: window).intersection(window.bounds)
+        var ancestor: UIView? = self
+        while let view = ancestor {
+            guard !view.isHidden, view.alpha > 0.01 else { return nil }
+            if view.clipsToBounds { visible = visible.intersection(view.convert(view.bounds, to: window)) }
+            guard !visible.isEmpty else { return nil }
+            ancestor = view.superview
+        }
+        let insets = scrollView.adjustedContentInset
+        var viewport = scrollView.bounds
+        viewport.origin.y += insets.top
+        viewport.size.height -= insets.top + insets.bottom
+        return viewport.height > 0 ? viewport : nil
+    }
+
+    private func gapDistance(at index: Int, from viewport: CGRect) -> CGFloat {
+        let row = rowRect(at: index)
+        guard !row.isEmpty else { return .infinity }
+        return max(0, row.minY - viewport.maxY, viewport.minY - row.maxY)
+    }
+
+    private func forgetDepartedGaps() {
+        guard !gapAttempts.isEmpty, let viewport = gapViewport else { return }
+        // Hysteresis keeps a bounce at the preload threshold from retrying a failure.
+        gapAttempts = gapAttempts.filter { id, _ in
+            guard let row = gapRows.first(where: { $0.gap.id == id }) else { return false }
+            return gapDistance(at: row.index, from: viewport) <= viewport.height * 0.8
+        }
+    }
+
+    func scheduleGapCheck() {
+        guard !gapCheckScheduled, requestedGapID == nil, !gapRows.isEmpty, gapViewport != nil else { return }
+        guard awaitingGapSplice.map({ patchResult.order >= $0 }) ?? true else { return }
+        gapCheckScheduled = true
+        // Separate budgeted batches, even when an entire page is filtered out.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self else { return }
+            gapCheckScheduled = false
+            approachGapIfNeeded()
+        }
+    }
+
+    private func approachGapIfNeeded() {
+        guard requestedGapID == nil, let viewport = gapViewport,
+              !pullToRefresh.isRefreshing, !timeline.updating else { return }
+        guard awaitingGapSplice.map({ patchResult.order >= $0 }) ?? true else { return }
+        awaitingGapSplice = nil
+        forgetDepartedGaps()
+        let candidate = gapRows.compactMap { row -> (UUID, CGFloat)? in
+            let attempts = gapAttempts[row.gap.id, default: 0]
+            guard row.gap.state != .unavailable, attempts < Self.gapBatchesPerApproach,
+                  row.gap.state != .retry || attempts == 0 else { return nil }
+            let distance = gapDistance(at: row.index, from: viewport)
+            return distance <= viewport.height * 0.5 ? (row.gap.id, distance) : nil
+        }.min { $0.1 < $1.1 }
+        guard let (id, _) = candidate else { return }
+        gapAttempts[id, default: 0] += 1
+        requestedGapID = id
+        timeline.requestGapFill(id: id) { [weak self] in
+            guard let self, let viewport = gapViewport, !pullToRefresh.isRefreshing,
+                  let row = gapRows.first(where: { $0.gap.id == id }) else { return false }
+            return gapDistance(at: row.index, from: viewport) <= viewport.height * 0.8
+        } completion: { [weak self] order in
+            guard let self else { return }
+            requestedGapID = nil
+            awaitingGapSplice = order
+            if order == nil, gapAttempts[id] != nil {
+                // A stale or superseded hint should not keep polling the same cursor.
+                gapAttempts[id] = Self.gapBatchesPerApproach
+            }
+            scheduleGapCheck()
+        }
+    }
+
+    func showsGapSpinner(for id: UUID) -> Bool {
+        timeline.pendingGapID == id && gapViewport != nil
+    }
+
+    func refreshGapSpinners() {
+        forEachMountedPresenter { ($0 as? TimelineGapPresenter)?.refreshSpinner() }
+    }
+
+    private func forEachMountedPresenter(_ action: (NoteRowPresenter) -> Void) {
+        list?.forEachMountedPresenter(action)
+        if let legacyTable {
+            for case let cell as NoteCell in legacyTable.visibleCells {
+                if let presenter = cell.timelinePresenter { action(presenter) }
+            }
+        }
+    }
+
+    func revealGapRows(_ ids: Set<NoteCell.Context.TimelineID>, fromBottom: Bool) {
+        guard let viewport = gapViewport, !UIAccessibility.isReduceMotionEnabled else { return }
+        scrollView.layoutIfNeeded()
+        var mounted: [(presenter: NoteRowPresenter, rect: CGRect)] = []
+        forEachMountedPresenter { presenter in
+            guard let id = presenter.timelineID, ids.contains(id) else { return }
+            let rect = presenter.convert(presenter.bounds, to: scrollView)
+            if rect.intersects(viewport) { mounted.append((presenter, rect)) }
+        }
+        guard let seam = fromBottom ? mounted.map(\.rect.maxY).max() : mounted.map(\.rect.minY).min() else { return }
+        for (presenter, rect) in mounted {
+            let distance = fromBottom ? seam - rect.maxY : rect.minY - seam
+            presenter.revealFromGap(fromBottom: fromBottom, delay: min(0.06, distance / 4000))
         }
     }
 
@@ -319,6 +452,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         isFetchProgressVisible = updating
         legacyTable?.footerProgressWorkingJobs += updating ? 1 : -1
         if !defersPagerUpdates { list?.setUpdating(updating) }
+        if !updating { scheduleGapCheck() }
     }
 
     func refreshDisplay(_ result: PatchResult) {
@@ -340,7 +474,6 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
             copy.source = item.source
             copy.timelineID = item.timelineID
             copy.timelineGap = item.timelineGap
-            copy.loadTimelineGap = item.loadTimelineGap
             copy.countsTowardTimelineUnread = item.countsTowardTimelineUnread
             copy.disablePaddingAfter = item.disablePaddingAfter
             copy.disableRenoteOptomization = item.disableRenoteOptomization
@@ -363,6 +496,9 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         } else {
             list?.apply(rows: [separator] + result.context)
         }
+        gapRows = result.context.enumerated().compactMap { index, row in
+            row.timelineGap.map { (index + 1, $0) }
+        }
         patchResult = result
     }
 
@@ -382,6 +518,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         renderedWidth = width
         restorePendingViewport()
         if isActive { rememberViewport() }
+        scheduleGapCheck()
     }
 
     private func restorePendingViewport() {

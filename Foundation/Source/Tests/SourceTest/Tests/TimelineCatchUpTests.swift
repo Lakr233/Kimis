@@ -20,6 +20,29 @@ final class TimelineCatchUpTests: XCTestCase {
         XCTAssertEqual(resume.outcome.ids, ["094"])
     }
 
+    func testDisallowedGapDoesNotStartAndLeavingMidBatchKeepsVerifiedProgress() {
+        let parked = CatchUp.run(untilId: "100", toward: ["090"], shouldRequest: { false }) { _ in
+            XCTFail("Hidden feed requested a page")
+            return nil
+        }
+        XCTAssertEqual(parked.stop, .paused)
+        XCTAssertTrue(parked.ids.isEmpty)
+
+        var requests: [String?] = []
+        let interrupted = CatchUp.run(untilId: "100", toward: ["090"], shouldRequest: { requests.isEmpty }) { cursor in
+            requests.append(cursor)
+            return ["099", "098"]
+        }
+        XCTAssertEqual(requests, ["100"])
+        XCTAssertEqual(interrupted.stop, .paused)
+        XCTAssertEqual(interrupted.gapState, .ready)
+        XCTAssertEqual(interrupted.ids, ["099", "098"])
+
+        let resumed = walk(from: interrupted.ids.last, toward: ["090"], pages: [["097", "090"]])
+        XCTAssertEqual(resumed.requests, ["098"])
+        XCTAssertEqual(resumed.outcome.stop, .connected)
+    }
+
     func testRawIDOverlapDeduplicatesAndDoesNotUseShortPageAsProof() {
         let result = walk(toward: ["090", "089"], pages: [
             ["100", "100", "099"], ["099", "098", "098"], ["097", "090", "089"],
@@ -138,10 +161,9 @@ final class TimelineCatchUpTests: XCTestCase {
         let inserted = NoteNode(main: "037", incompleteHeader: nil, replies: [])
         let id = UUID(), other = UUID()
         let starting: [TimelineSource.Row] = [.note(above), .gap(.init(id: id, state: .ready)), .note(below), .gap(.init(id: other, state: .ready))]
-        let loading = TimelineSource.Patch(kind: .splice(gapID: id), order: 2, rows: [.gap(.init(id: id, state: .loading))])
         let partial = TimelineSource.Patch(kind: .splice(gapID: id), order: 3, rows: [.note(inserted), .gap(.init(id: id, state: .retry))])
         let resolved = TimelineSource.Patch(kind: .splice(gapID: id), order: 4, rows: [])
-        let rows = partial.applying(to: loading.applying(to: starting))
+        let rows = partial.applying(to: starting)
         guard case let .note(first) = rows[0], case let .note(second) = rows[1],
               case let .gap(gap) = rows[2], case let .note(third) = rows[3] else { return XCTFail("Unexpected splice order") }
         XCTAssertTrue(first === above && second === inserted && third === below)

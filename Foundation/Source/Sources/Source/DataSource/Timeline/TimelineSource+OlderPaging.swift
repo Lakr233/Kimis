@@ -53,7 +53,7 @@ extension TimelineSource {
                 let page = CatchUp.run(untilId: cursor, toward: [], isCancelled: isCancelled, request: request)
                 switch page.stop {
                 case .empty, .repeated: return (ids, [], .exhausted)
-                case .cancelled: return ([], [], .cancelled)
+                case .cancelled, .paused: return ([], [], .cancelled)
                 case .failed, .stalled, .budget, .crossed: return (ids, [], .failed)
                 case .connected:
                     guard let next = page.ids.last else { return (ids, [], .failed) }

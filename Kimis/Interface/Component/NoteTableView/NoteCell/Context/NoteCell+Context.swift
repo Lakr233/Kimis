@@ -34,7 +34,6 @@ extension NoteCell {
 
         var timelineID: TimelineID?
         var timelineGap: TimelineSource.Gap?
-        var loadTimelineGap: ((UUID) -> Void)?
         var countsTowardTimelineUnread = true
 
         struct TimelineRevision: Equatable {

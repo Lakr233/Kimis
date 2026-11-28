@@ -34,6 +34,8 @@ extension UIView {
 class NoteRowPresenter: UIView {
     let container = UIView()
     private var isDisplaying = false
+    private var gapRevealMask: CALayer?
+    private(set) var timelineID: NoteCell.Context.TimelineID?
     private(set) var imagesVisible = false
     private var viewportObservations: [NSKeyValueObservation] = []
 
@@ -109,10 +111,47 @@ class NoteRowPresenter: UIView {
 
     func prepareForReuse() {
         setDisplaying(false)
+        clearGapReveal()
+        timelineID = nil
         setNeedsLayout()
     }
 
-    func load(data _: NoteCell.Context) {
+    func load(data: NoteCell.Context) {
+        timelineID = data.timelineID
         setNeedsLayout()
+    }
+
+    /// Reveal the new content without animating its row geometry or moving its neighbors.
+    func revealFromGap(fromBottom: Bool, delay: CFTimeInterval) {
+        clearGapReveal()
+        guard bounds.height > 0, layer.mask == nil else { return }
+        let mask = CALayer()
+        // Leave horizontal room for content that intentionally extends outside the presenter.
+        mask.bounds = bounds.insetBy(dx: -32, dy: 0)
+        mask.anchorPoint = CGPoint(x: 0.5, y: fromBottom ? 1 : 0)
+        mask.position = CGPoint(x: bounds.midX, y: fromBottom ? bounds.maxY : bounds.minY)
+        mask.backgroundColor = UIColor.black.cgColor
+        gapRevealMask = mask
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self, weak mask] in
+            if let self, let mask, gapRevealMask === mask { clearGapReveal() }
+        }
+        layer.mask = mask
+        let reveal = CABasicAnimation(keyPath: "bounds.size.height")
+        reveal.fromValue = 0
+        reveal.toValue = mask.bounds.height
+        reveal.beginTime = mask.convertTime(CACurrentMediaTime(), from: nil) + delay
+        reveal.duration = 0.18
+        reveal.fillMode = .backwards
+        reveal.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        mask.add(reveal, forKey: "timelineGapReveal")
+        CATransaction.commit()
+    }
+
+    private func clearGapReveal() {
+        guard let mask = gapRevealMask else { return }
+        gapRevealMask = nil
+        if layer.mask === mask { layer.mask = nil }
     }
 }

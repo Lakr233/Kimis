@@ -16,7 +16,7 @@ final class NoteCell: TableViewCell {
     private var timelineID: Context.TimelineID?
 
     override var canBecomeFocused: Bool {
-        presenterKind != .separator && presenterKind != .progress && super.canBecomeFocused
+        presenterKind != .separator && presenterKind != .progress && presenterKind != .timelineGap && super.canBecomeFocused
     }
 
     override func layoutSubviews() {
@@ -39,6 +39,8 @@ final class NoteCell: TableViewCell {
     }
 
     func refreshImageVisibility() { presenter?.refreshImageVisibility() }
+
+    var timelinePresenter: NoteRowPresenter? { presenter }
 
     func load(data: Context) {
         if presenterKind != data.kind {

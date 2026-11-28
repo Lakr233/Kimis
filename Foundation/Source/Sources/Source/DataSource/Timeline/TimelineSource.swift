@@ -45,6 +45,8 @@ public class TimelineSource: ObservableObject {
 
     @Published public private(set) var latestFetchState: LatestFetchState = .loading
     @Published public internal(set) var updating: Bool = false
+    // Network-only state; not replayed as a data patch after the request completes.
+    @Published public internal(set) var pendingGapID: UUID?
 
     func publishLatestFetchState(_ state: LatestFetchState) {
         DispatchQueue.main.async { [weak self] in self?.latestFetchState = state }

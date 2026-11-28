@@ -30,13 +30,24 @@ public extension TimelineSource {
         enqueueUpdate(direction: .newer, intent: .warmup)
     }
 
-    func requestGapFill(id: UUID) {
+    /// An approach is disposable until the reader is still near this gap at request time.
+    /// Completion carries the splice order so the caller can wait for the new cursor to render.
+    func requestGapFill(
+        id: UUID,
+        whileActive: @escaping @MainActor () -> Bool,
+        completion: @escaping @MainActor (Int?) -> Void,
+    ) {
         DispatchQueue.global().async {
             self.fetcherSenderLock.lock()
             defer { self.fetcherSenderLock.unlock() }
             guard self.ctx?.availableTimelineEndpoints.contains(self.endpoint) == true,
-                  !self.fetcherQueue.operations.contains(where: { ($0 as? Fetcher)?.gapID == id && !$0.isFinished }) else { return }
-            self.fetcherQueue.addOperation(Fetcher(timelineSource: self, direction: .older, gapID: id))
+                  !self.fetcherQueue.operations.contains(where: { ($0 as? Fetcher)?.gapID != nil && !$0.isFinished }) else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            self.fetcherQueue.addOperation(Fetcher(
+                timelineSource: self, direction: .older, gapID: id, shouldStart: whileActive, gapCompletion: completion,
+            ))
         }
     }
 
@@ -88,9 +99,11 @@ extension TimelineSource {
         weak var timelineSource: TimelineSource?
         let direction: FetchDirection
         let gapID: UUID?
+        private var gapSpliceOrder: Int?
         private let throughPatch: Int?
         private let userInitiated: Bool
         private let shouldStart: (@MainActor () -> Bool)?
+        private let gapCompletion: (@MainActor (Int?) -> Void)?
 
         init(
             timelineSource: TimelineSource,
@@ -99,6 +112,7 @@ extension TimelineSource {
             throughPatch: Int? = nil,
             userInitiated: Bool = false,
             shouldStart: (@MainActor () -> Bool)? = nil,
+            gapCompletion: (@MainActor (Int?) -> Void)? = nil,
         ) {
             self.timelineSource = timelineSource
             self.direction = direction
@@ -106,10 +120,17 @@ extension TimelineSource {
             self.throughPatch = throughPatch
             self.userInitiated = userInitiated
             self.shouldStart = shouldStart
+            self.gapCompletion = gapCompletion
             super.init()
         }
 
         override func main() {
+            defer {
+                if let gapCompletion {
+                    let order = gapSpliceOrder
+                    DispatchQueue.main.async { gapCompletion(order) }
+                }
+            }
             guard !isCancelled, let timeline = timelineSource, let ctx = timeline.ctx,
                   ctx.availableTimelineEndpoints.contains(timeline.endpoint) else { return }
             let (coverage, snapshot, lineage, tailCursor) = timeline.transactionQueue.sync {
@@ -208,26 +229,38 @@ extension TimelineSource {
         }
 
         private func fillGap(_ id: UUID, at index: Int, coverage: Coverage, represented: Set<NoteID>, timeline: TimelineSource, ctx: Source) {
-            timeline.beginTransaction { order in
-                timeline.patches.append(.init(kind: .splice(gapID: id), order: order, rows: [.gap(.init(id: id, state: .loading))]))
-            }
+            var pending = false
             let outcome = CatchUp.run(
                 untilId: coverage.segments[index].last,
                 toward: coverage.segments[index + 1],
                 isCancelled: { self.isCancelled },
+                shouldRequest: {
+                    // An in-flight synchronous request may finish, but don't start
+                    // another page once the reader leaves this gap or the feed.
+                    guard ctx.availableTimelineEndpoints.contains(timeline.endpoint) else { return false }
+                    return DispatchQueue.main.sync {
+                        guard self.shouldStart?() == true else { return false }
+                        if !pending { timeline.pendingGapID = id }
+                        return true
+                    }
+                },
             ) { cursor in
-                ctx.req.requestTimelinePage(endpoint: timeline.endpoint.rawValue, untilId: cursor, reportErrors: false)
+                pending = true
+                return ctx.req.requestTimelinePage(endpoint: timeline.endpoint.rawValue, untilId: cursor, reportErrors: false)
             }
-            let connected = !isCancelled && outcome.stop == .connected
-            let accepted = isCancelled ? [] : outcome.ids
+            if pending { DispatchQueue.main.sync { timeline.pendingGapID = nil } }
+            guard pending, !isCancelled else { return }
+            let connected = outcome.stop == .connected
+            let accepted = outcome.ids
             var rows = resolve(accepted.filter { !represented.contains($0) }, timeline: timeline, ctx: ctx)
-            if let state = isCancelled ? .retry : outcome.gapState {
+            if let state = outcome.gapState {
                 rows.append(.gap(.init(id: id, state: state)))
             }
             timeline.beginTransaction { order in
                 timeline.coverage.fill(at: index, with: accepted, connected: connected)
                 timeline.saveContiguousCache()
                 timeline.patches.append(.init(kind: .splice(gapID: id), order: order, rows: rows))
+                self.gapSpliceOrder = order
             }
         }
 

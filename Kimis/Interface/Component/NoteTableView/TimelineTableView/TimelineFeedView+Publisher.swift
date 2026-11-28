@@ -6,7 +6,7 @@
 //
 
 import Combine
-import Foundation
+import UIKit
 
 extension TimelineFeedView {
     func createPublishers() {
@@ -34,6 +34,20 @@ extension TimelineFeedView {
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] value in self?.setFetchProgress(value) }
+            .store(in: &cancellable)
+
+        timeline.$pendingGapID
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshGapSpinners() }
+            .store(in: &cancellable)
+
+        NotificationCenter.default.publisher(for: UIScene.didActivateNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refreshGapSpinners()
+                self?.scheduleGapCheck()
+            }
             .store(in: &cancellable)
 
         $scrollLocation

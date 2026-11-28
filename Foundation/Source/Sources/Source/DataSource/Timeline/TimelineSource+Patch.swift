@@ -3,7 +3,7 @@ import Foundation
 public extension TimelineSource {
     struct Gap: Equatable, Identifiable {
         public enum State: Equatable {
-            case ready, loading, retry, unavailable
+            case ready, retry, unavailable
 
             var canRequest: Bool { self == .ready || self == .retry }
         }

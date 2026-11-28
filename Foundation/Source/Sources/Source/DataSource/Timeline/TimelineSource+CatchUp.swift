@@ -43,14 +43,14 @@ extension TimelineSource {
         static let requestBudget = 4 // The initial latest page counts, not just continuations.
 
         struct Result {
-            enum Stop: Equatable { case connected, budget, repeated, stalled, crossed, empty, failed, cancelled }
+            enum Stop: Equatable { case connected, budget, paused, repeated, stalled, crossed, empty, failed, cancelled }
             let ids: [NoteID]
             let stop: Stop
 
             var gapState: Gap.State? {
                 switch stop {
                 case .connected: nil
-                case .budget: .ready
+                case .budget, .paused: .ready
                 case .failed, .cancelled: .retry
                 // A successful response we cannot safely advance past must not
                 // keep offering the same cursor. Leave the old segment intact.
@@ -67,6 +67,7 @@ extension TimelineSource {
             toward olderSegment: [NoteID],
             budget: Int = requestBudget,
             isCancelled: () -> Bool = { false },
+            shouldRequest: () -> Bool = { true },
             request: (NoteID?) -> [NoteID?]?,
         ) -> Result {
             let olderIDs = Set(olderSegment)
@@ -75,6 +76,7 @@ extension TimelineSource {
             var cursor = untilId
             for _ in 0 ..< budget {
                 guard !isCancelled() else { return .init(ids: ids, stop: .cancelled) }
+                guard shouldRequest() else { return .init(ids: ids, stop: .paused) }
                 let page = request(cursor)
                 guard !isCancelled() else { return .init(ids: ids, stop: .cancelled) }
                 guard let page else { return .init(ids: ids, stop: .failed) }

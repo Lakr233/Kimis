@@ -43,7 +43,7 @@ extension NoteCell {
         var designatedHeight: CGFloat? {
             switch self {
             case .separator: 1
-            case .timelineGap: 60
+            case .timelineGap: 26
             case .moreHeader, .moreReplyPadded, .moreReply, .progress: 30
             default: nil
             }
