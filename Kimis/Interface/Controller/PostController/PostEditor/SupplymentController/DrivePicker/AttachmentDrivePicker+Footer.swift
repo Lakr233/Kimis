@@ -6,7 +6,6 @@
 //
 
 import Combine
-import Source
 import UIKit
 
 extension AttachmentDrivePicker {
@@ -17,20 +16,26 @@ extension AttachmentDrivePicker {
         let button = UIButton()
         let indicator = UIActivityIndicatorView()
 
+        private var loadingSubscription: AnyCancellable?
         weak var picker: AttachmentDrivePicker? {
-            didSet { if let picker {
-                picker.$loading
+            didSet {
+                guard oldValue !== picker || loadingSubscription == nil else { return }
+                loadingSubscription = picker?.$loading
                     .removeDuplicates()
-                    .receive(on: DispatchQueue.main)
-                    .sink { [weak self] output in
-                        if output {
+                    .sink { [weak self] loading in
+                        if loading {
                             self?.startAnimating()
                         } else {
                             self?.stopAnimating()
                         }
                     }
-                    .store(in: &picker.cancellable)
-            } }
+            }
+        }
+
+        override func prepareForReuse() {
+            super.prepareForReuse()
+            picker = nil
+            stopAnimating()
         }
 
         override init(frame: CGRect) {

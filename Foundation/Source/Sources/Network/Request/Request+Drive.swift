@@ -10,6 +10,11 @@ import NetworkModule
 
 public extension Network {
     func requestForDriveFiles(folderId: String? = nil, sinceId: String? = nil, untilId: String? = nil, typeRegex type: String? = nil, limit: Int? = 50) -> [NMDriveFile] {
+        requestDriveFilesPage(folderId: folderId, sinceId: sinceId, untilId: untilId, typeRegex: type, limit: limit) ?? []
+    }
+
+    // Keep a failed request distinct from an empty (last) page.
+    func requestDriveFilesPage(folderId: String? = nil, sinceId: String? = nil, untilId: String? = nil, typeRegex type: String? = nil, limit: Int? = 50) -> [NMDriveFile]? {
         var request = prepareRequest(for: .drive_files)
         if let folderId { injectBodyForPost(for: &request, with: ["folderId": folderId]) }
         if let sinceId { injectBodyForPost(for: &request, with: ["sinceId": sinceId]) }
@@ -22,7 +27,7 @@ public extension Network {
             responseData = data
         }
 
-        return decodeRequest(with: responseData) ?? []
+        return decodeRequest(with: responseData)
     }
 
     func requestDriveFileCreate(asset: URL, setTask: (URLSessionDataTask) -> Void, setProgress: @escaping (Double) -> Void) -> NMDriveFile? {

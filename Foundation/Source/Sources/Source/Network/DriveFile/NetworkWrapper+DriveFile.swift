@@ -8,6 +8,25 @@
 import Foundation
 
 public extension Source.NetworkWrapper {
+    struct DriveFilePage {
+        public struct Item {
+            public let attachment: Attachment
+            public let thumbnailURL: URL?
+        }
+
+        public let items: [Item]
+        // Take the cursor from the server page, before dropping unconvertible files.
+        public let nextCursor: String?
+    }
+
+    func requestDriveFilePage(untilId: String? = nil) -> DriveFilePage? {
+        guard let files = ctx?.network.requestDriveFilesPage(untilId: untilId) else { return nil }
+        return DriveFilePage(items: files.compactMap { file in
+            guard let attachment = Attachment.converting(file) else { return nil }
+            return .init(attachment: attachment, thumbnailURL: file.thumbnailUrl.flatMap { URL(string: $0) })
+        }, nextCursor: files.last?.id)
+    }
+
     func requestDriveFiles(sinceId: String? = nil, untilId: String? = nil) -> [Attachment] {
         // folder support not planned
         guard let ctx else { return [] }

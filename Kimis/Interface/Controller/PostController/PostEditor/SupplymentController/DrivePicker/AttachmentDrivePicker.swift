@@ -14,21 +14,20 @@ class AttachmentDrivePicker: ViewController {
 
     enum Section { case main }
 
-    typealias DataSource = UICollectionViewDiffableDataSource<Section, Attachment>
-    typealias Snapshot = NSDiffableDataSourceSnapshot<Section, Attachment>
-    var dataSource: DataSource?
-    var attachmentsList: [Attachment] = [] {
-        didSet {
-            print("[*] AttachmentDrivePicker applying \(attachmentsList.count) items")
-            applySnapshot()
-        }
-    }
+    typealias DataSource = UICollectionViewDiffableDataSource<Section, String>
+    typealias Snapshot = NSDiffableDataSourceSnapshot<Section, String>
+    typealias DriveItem = Source.NetworkWrapper.DriveFilePage.Item
 
-    var selection: Set<Attachment> = [] {
+    var dataSource: DataSource?
+    private(set) var items: [String: DriveItem] = [:]
+    private(set) var pagination = DrivePickerPagination()
+    private(set) var thumbnailsEnabled = false
+
+    var selection: [String: Attachment] = [:] {
         didSet { updateTitle() }
     }
 
-    @Published var loading = false
+    @Published private(set) var loading = false
     let collectionView: UICollectionView
     let refreshControl = UIRefreshControl()
     let indicator: UIActivityIndicatorView = .init(frame: .zero)
@@ -45,7 +44,7 @@ class AttachmentDrivePicker: ViewController {
         super.init(nibName: nil, bundle: nil)
 
         dataSource = makeDataSource()
-        applySnapshot()
+        resetSnapshot()
         collectionView.register(AttachmentCell.self, forCellWithReuseIdentifier: AttachmentCell.cellId)
         collectionView.dataSource = dataSource
         collectionView.delegate = self
@@ -112,9 +111,21 @@ class AttachmentDrivePicker: ViewController {
         }
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        thumbnailsEnabled = true
+        collectionView.visibleCells.compactMap { $0 as? AttachmentCell }.forEach { $0.startThumbnail() }
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        loadMore()
+        if pagination.cursor == nil { loadMore() }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        thumbnailsEnabled = false
+        collectionView.visibleCells.compactMap { $0 as? AttachmentCell }.forEach { $0.stopThumbnail() }
     }
 
     override func viewWillLayoutSubviews() {
@@ -140,7 +151,7 @@ class AttachmentDrivePicker: ViewController {
 
     @objc func doneButtonTapped() {
         if !selection.isEmpty {
-            post.attachments.append(contentsOf: selection)
+            post.attachments.append(contentsOf: selection.values)
         }
         dismiss()
     }
@@ -154,28 +165,72 @@ class AttachmentDrivePicker: ViewController {
     }
 
     @objc func refreshControllerTrigged() {
-        withMainActor(delay: 1) {
-            self.refreshControl.endRefreshing()
+        guard !loading, source != nil else {
+            refreshControl.endRefreshing()
+            return
         }
-        withMainActor(delay: 1.5) {
-            guard !self.loading else { return }
-            self.attachmentsList = []
-            self.loadMore()
-        }
+        // Keep the current data and selection visible until a refresh succeeds.
+        requestPage(refreshing: true)
     }
 
     @objc func loadMore() {
+        guard pagination.hasMore else { return }
+        requestPage(refreshing: false)
+    }
+
+    private func requestPage(refreshing: Bool) {
         guard let source, !loading else { return }
-        let until = attachmentsList.last?.attachId
-        let current = attachmentsList
+        let cursor = refreshing ? nil : pagination.cursor
         loading = true
-        DispatchQueue.global().async { [weak self] in
-            defer { withMainActor { self?.loading = false } }
-            let fetchResult = source.req.requestDriveFiles(untilId: until)
-            var build = (current + fetchResult)
-            build.removeDuplicates()
-            guard let self else { return }
-            withMainActor { self.attachmentsList = build }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let page = source.req.requestDriveFilePage(untilId: cursor)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.finishPage(page, refreshing: refreshing)
+            }
+        }
+    }
+
+    private func finishPage(_ page: Source.NetworkWrapper.DriveFilePage?, refreshing: Bool) {
+        defer {
+            loading = false
+            refreshControl.endRefreshing()
+        }
+        guard let page else {
+            pagination.didFail()
+            return
+        }
+
+        var snapshot: Snapshot
+        if refreshing {
+            items.removeAll()
+            pagination = DrivePickerPagination()
+            snapshot = Snapshot()
+            snapshot.appendSections([.main])
+        } else {
+            guard let dataSource else { return }
+            snapshot = dataSource.snapshot()
+        }
+        let previouslyHasMore = pagination.hasMore
+        pagination.didLoad(nextCursor: page.nextCursor)
+        var inserted: [String] = []
+        for item in page.items {
+            let id = item.attachment.attachId
+            guard items[id] == nil else { continue }
+            items[id] = item
+            inserted.append(id)
+        }
+        if refreshing || !inserted.isEmpty {
+            snapshot.appendItems(inserted, toSection: .main)
+            if refreshing {
+                // Some IDs survive a refresh but their metadata may have changed.
+                dataSource?.applySnapshotUsingReloadData(snapshot)
+            } else {
+                dataSource?.apply(snapshot, animatingDifferences: false)
+            }
+        }
+        if refreshing || previouslyHasMore != pagination.hasMore {
+            collectionView.collectionViewLayout.invalidateLayout()
         }
     }
 }

@@ -5,8 +5,6 @@
 //  Created by Lakr Aream on 2023/1/9.
 //
 
-import Combine
-import Source
 import UIKit
 
 private let kDefaultCellSize: CGFloat = 100
@@ -15,14 +13,16 @@ extension AttachmentDrivePicker: UIScrollViewDelegate, UICollectionViewDelegate,
     func makeDataSource() -> DataSource {
         let dataSource = DataSource(
             collectionView: collectionView,
-            cellProvider: { [weak self] collectionView, indexPath, attach ->
+            cellProvider: { [weak self] collectionView, indexPath, id ->
                 UICollectionViewCell? in
                 let cell = collectionView.dequeueReusableCell(
                     withReuseIdentifier: AttachmentCell.cellId,
                     for: indexPath,
                 ) as! AttachmentCell
-                cell.load(attach)
-                cell.setSelection(self?.selection.contains(attach) ?? false)
+                if let item = self?.items[id] {
+                    cell.configure(item)
+                }
+                cell.setSelection(self?.selection[id] != nil)
                 return cell
             },
         )
@@ -41,14 +41,14 @@ extension AttachmentDrivePicker: UIScrollViewDelegate, UICollectionViewDelegate,
         return dataSource
     }
 
-    func applySnapshot(animatingDifferences: Bool = true) {
+    func resetSnapshot() {
         var snapshot = Snapshot()
         snapshot.appendSections([.main])
-        snapshot.appendItems(attachmentsList)
-        dataSource?.apply(snapshot, animatingDifferences: animatingDifferences)
+        dataSource?.apply(snapshot, animatingDifferences: false)
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard thumbnailsEnabled, pagination.canAutoload else { return }
         let offset = scrollView.contentOffset
 
         if scrollView.contentSize.height > scrollView.frame.height,
@@ -73,7 +73,7 @@ extension AttachmentDrivePicker: UIScrollViewDelegate, UICollectionViewDelegate,
     }
 
     func collectionView(_ collectionView: UICollectionView, layout _: UICollectionViewLayout, referenceSizeForFooterInSection _: Int) -> CGSize {
-        if collectionView.numberOfSections != 1 || collectionView.numberOfItems(inSection: 0) == 0 {
+        if collectionView.numberOfSections != 1 || !pagination.hasMore {
             return .zero
         }
         var size = LoadMoreFooterButton.buttonSize
@@ -83,20 +83,13 @@ extension AttachmentDrivePicker: UIScrollViewDelegate, UICollectionViewDelegate,
 
     func collectionView(_: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         HapticGenerator.make(.selectionChanged)
-        guard let attachment = attachmentsList[safe: indexPath.row],
+        guard let id = dataSource?.itemIdentifier(for: indexPath),
+              let item = items[id],
               let cell = collectionView.cellForItem(at: indexPath) as? AttachmentCell
-        else {
-            assertionFailure()
-            return
-        }
-        print("[*] selecting attachment \(attachment.attachId)")
-        if selection.contains(attachment) {
-            cell.setSelection(false)
-            selection.remove(attachment)
-        } else {
-            cell.setSelection(true)
-            selection.insert(attachment)
-        }
+        else { return }
+        let selected = selection[id] != nil
+        selection[id] = selected ? nil : item.attachment
+        cell.setSelection(!selected)
     }
 
     func collectionView(_ collectionView: UICollectionView, didHighlightItemAt indexPath: IndexPath) {
@@ -115,39 +108,11 @@ extension AttachmentDrivePicker: UIScrollViewDelegate, UICollectionViewDelegate,
         }
     }
 
-//    TODO: 不想写了 不是硬需求 以后再说吧
-//    func collectionView(_: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point _: CGPoint) -> UIContextMenuConfiguration? {
-//        guard indexPaths.count == 1,
-//              let indexPath = indexPaths.first,
-//              let attach = attachmentsList[safe: indexPath.row]
-//        else {
-//            return nil
-//        }
-//
-//        return .init(identifier: nil, previewProvider: nil) { _ in
-//            var menuActions: [[UIAction]] = []
-//            menuActions.append([
-//                .init(
-//                    title: "Rename",
-//                    image: .init(systemName: "pencil")
-//                ) { _ in
-//
-//                },
-//                .init(
-//                    title: attach.isSensitive ? ,
-//                    image: .init(systemName: "pencil")
-//                ) { _ in
-//
-//                },
-//                .init(
-//                    title: "Delete",
-//                    image: .init(systemName: "trash"),
-//                    attributes: .destructive
-//                ) { _ in
-//
-//                },
-//            ])
-//            return UIMenu(children: menuActions.map { UIMenu(children: $0) })
-//        }
-//    }
+    func collectionView(_: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt _: IndexPath) {
+        if thumbnailsEnabled { (cell as? AttachmentCell)?.startThumbnail() }
+    }
+
+    func collectionView(_: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt _: IndexPath) {
+        (cell as? AttachmentCell)?.stopThumbnail()
+    }
 }
