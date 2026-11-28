@@ -33,8 +33,8 @@ class SideBarController: ViewController, UINavigationControllerDelegate {
     init() {
         controlPanel = .init()
         let controller: UIViewController
-        if let first = controlPanel.controlList.first {
-            controller = first.controller
+        if let first = controlPanel.controlList.first?.controller {
+            controller = first
         } else {
             assertionFailure()
             controller = .init()
@@ -141,8 +141,8 @@ private class SideBarControlPanelView: UIView {
                 displayingView: AccountAvatarView(),
             ),
             .init(
-                target: { LLNavController(rootViewController: SettingController()) },
                 image: .fluent(.settings_filled),
+                action: SettingController.show(from:),
             ),
         ]
 
@@ -216,13 +216,19 @@ private class SideBarControlPanelView: UIView {
             assertionFailure()
             return
         }
+        if let action = button.action {
+            button.displaying.shineAnimation()
+            action(parent)
+            return
+        }
+        guard let controller = button.controller else { return }
         UIView.setAnimationsEnabled(false)
         defer { withMainActor(delay: 0.5) {
             // 防止 table view 因为窗口大小改变突然弄的很难看
             UIView.setAnimationsEnabled(true)
         } }
         button.displaying.shineAnimation()
-        if parent.contentController == button.controller {
+        if parent.contentController === controller {
             let lookup: UIViewController = parent.contentController
 
             if let split = lookup as? LLSplitController,
@@ -235,7 +241,7 @@ private class SideBarControlPanelView: UIView {
                 nav.popToRootViewController(animated: true)
             }
         } else {
-            parent.contentController = button.controller
+            parent.contentController = controller
         }
         highLightIndex = controlList.firstIndex(of: button) ?? -1
     }
@@ -244,8 +250,9 @@ private class SideBarControlPanelView: UIView {
 private extension SideBarControlPanelView {
     class PanelButton: UIView {
         private var controllerCache: UIViewController?
-        var controller: UIViewController {
+        var controller: UIViewController? {
             assert(Thread.isMainThread)
+            guard let target else { return nil }
             if let cache = controllerCache {
                 return cache
             } else {
@@ -255,7 +262,8 @@ private extension SideBarControlPanelView {
             }
         }
 
-        let target: () -> (UIViewController)
+        let target: (() -> UIViewController)?
+        let action: ((UIViewController) -> Void)?
         @DefaultButton
         var button: UIButton
         let displaying: UIView
@@ -274,8 +282,21 @@ private extension SideBarControlPanelView {
             self.init(target: target, displayingView: imageView, badgePublisher: badgePublisher)
         }
 
-        init(target: @escaping () -> (UIViewController), displayingView: UIView, badgePublisher: Published<Bool>.Publisher? = nil) {
+        convenience init(image: UIImage, action: @escaping (UIViewController) -> Void) {
+            let imageView = UIImageView(image: image)
+            imageView.contentMode = .scaleAspectFit
+            self.init(target: nil, displayingView: imageView, action: action)
+            button.accessibilityLabel = L10n.text("Settings")
+        }
+
+        init(
+            target: (() -> UIViewController)?,
+            displayingView: UIView,
+            badgePublisher: Published<Bool>.Publisher? = nil,
+            action: ((UIViewController) -> Void)? = nil,
+        ) {
             self.target = target
+            self.action = action
             displaying = displayingView
             super.init(frame: .zero)
             addSubview(displaying)

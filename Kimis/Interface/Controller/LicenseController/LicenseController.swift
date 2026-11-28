@@ -12,7 +12,8 @@ class LicenseController: ViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = L10n.text("License")
+        title = L10n.text("Licenses")
+        navigationItem.largeTitleDisplayMode = .never
 
         if let url = Bundle.main.url(forResource: "LICENSE", withExtension: nil),
            let str = try? String(contentsOfFile: url.path)

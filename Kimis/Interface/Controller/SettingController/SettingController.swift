@@ -5,290 +5,181 @@
 //  Created by Lakr Aream on 2022/11/24.
 //
 
+import Combine
 import SDWebImage
 import UIKit
 
 private let sourceUrl = URL(string: "https://github.com/Lakr233/Kimis")!
 private let issueUrl = URL(string: "https://github.com/Lakr233/Kimis/issues")!
 
-private struct Thanks {
-    let name: String
-    let url: URL?
-}
+final class SettingController: ViewController {
+    private let tableView = UITableView(frame: .zero, style: .insetGrouped)
+    private var sections: [Section] = []
+    private var stacksValues = false
 
-private let thanks: [Thanks] = [
-    .init(
-        name: "@Lakr233 @twitter.com",
-        url: URL(string: "https://twitter.com/Lakr233"),
-    ),
-    .init(
-        name: "@Lakr233 @github.com",
-        url: URL(string: "https://github.com/Lakr233"),
-    ),
-    .init(
-        name: "@unixzii @twitter.com",
-        url: URL(string: "https://twitter.com/unixzii"),
-    ),
-    .init(
-        name: "@NekoyueW @twitter.com",
-        url: URL(string: "https://twitter.com/NekoyueW"),
-    ),
-]
-
-class SettingController: ViewController {
-    let tableView = UITableView(frame: .zero, style: .insetGrouped)
-
-    var sections = [TableSection]() {
-        didSet { tableView.reloadData() }
-    }
-
-    init() {
-        super.init(nibName: nil, bundle: nil)
-        title = L10n.text("Setting")
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    static func show(from anchor: UIViewController) {
+        // Keep the modal above the root, even if the root swaps tabs and sidebar on resize.
+        guard let presenter = anchor.viewIfLoaded?.window?.rootViewController,
+              presenter.presentedViewController == nil
+        else { return }
+        let navigation = UINavigationController(rootViewController: SettingController())
+        navigation.modalPresentationStyle = .formSheet
+        navigation.preferredContentSize = CGSize(width: 480, height: 480)
+        presenter.present(navigation, animated: true)
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        title = L10n.text("Settings")
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .close,
+            target: self,
+            action: #selector(close),
+        )
+
+        view.backgroundColor = .systemGroupedBackground
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
             make.edges.equalToSuperview()
         }
         tableView.delegate = self
         tableView.dataSource = self
-        #if targetEnvironment(macCatalyst)
-            tableView.backgroundView = nil
-            tableView.backgroundColor = .systemGray.withAlphaComponent(0.05)
-        #endif
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "SettingRow")
 
-        prepareNewDataSource()
+        updateRows()
+        if let source {
+            Publishers.CombineLatest(source.$user, source.$instance)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.updateRows() }
+                .store(in: &cancellable)
+        }
     }
 
-    func resetPublishers() {
-        cancellable.forEach { $0.cancel() }
-        cancellable = []
-
-        Account.shared.$updated
-            .debounce(for: .seconds(0.1), scheduler: DispatchQueue.global())
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.resetPublishers()
-                self?.prepareNewDataSource()
-            }
-            .store(in: &cancellable)
-
-        Account.shared.source?.$user
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.prepareNewDataSource()
-            }
-            .store(in: &cancellable)
-
-        Account.shared.source?.$instance
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.prepareNewDataSource()
-            }
-            .store(in: &cancellable)
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let shouldStack = traitCollection.preferredContentSizeCategory.isAccessibilityCategory || tableView.bounds.width <= 375
+        guard shouldStack != stacksValues else { return }
+        stacksValues = shouldStack
+        tableView.reloadData()
     }
 
-    func prepareNewDataSource() {
-        var result = [TableSection]()
-        result.append(.init(title: L10n.text("Account"), elements: [
-            .init {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = Account.shared.source?.user.absoluteUsername
-                return cell
-            } action: { _ in
-                UIPasteboard.general.string = Account.shared.source?.user.absoluteUsername
-                presentMessage(L10n.text("Copied"))
-            },
-            .init {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                let unknown = L10n.text("Unknown")
-                cell.textLabel?.text = L10n.text("%@", Account.shared.source?.user.userId ?? unknown)
-                return cell
-            } action: { _ in
-                UIPasteboard.general.string = Account.shared.source?.user.userId
-                presentMessage(L10n.text("Copied"))
-            },
-            .init {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Sign Out")
-                cell.textLabel?.textColor = .systemPink
-                return cell
-            } action: { tableView in
-                let alert = UIAlertController(title: "⚠️", message: L10n.text("Are you sure you want to sign out?"), preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: L10n.text("Sign Out"), style: .destructive) { _ in
-                    if let id = Account.shared.source?.receiptId {
-                        Account.shared.delete(receiptID: id)
-                    }
-                    Account.shared.deactivateCurrent()
-                })
-                alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
-                tableView.parentViewController?.present(alert, animated: true)
-            },
-        ]))
-        result.append(.init(title: L10n.text("Instance"), elements: [
-            .init {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = Account.shared.source?.instance.name
-                return cell
-            } action: { _ in
-                UIPasteboard.general.string = Account.shared.source?.instance.name
-                presentMessage(L10n.text("Copied"))
-            },
-            .init {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                let unknown = L10n.text("Unknown")
-                cell.textLabel?.text = L10n.text("Version: %@", Account.shared.source?.instance.version ?? unknown)
-                return cell
-            } action: { _ in
-                UIPasteboard.general.string = Account.shared.source?.instance.version
-                presentMessage(L10n.text("Copied"))
-            },
-            .init {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Contact Maintainer")
-                cell.textLabel?.textColor = .accent
-                return cell
-            } action: { _ in
-                guard let str = Account.shared.source?.instance.maintainerEmail,
-                      str.isValidEmail,
-                      let url = URL(string: "mailto:\(str)")
-                else {
-                    presentError(L10n.text("Not available on this instance"))
-                    return
-                }
-                UIApplication.shared.open(url)
-            },
-            .init {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Open Instance's Policy")
-                cell.textLabel?.textColor = .accent
-                return cell
-            } action: { _ in
-                guard let str = Account.shared.source?.instance.tosUrl,
-                      let url = URL(string: str),
-                      url.scheme?.lowercased().hasPrefix("http") ?? false
-                else {
-                    presentError(L10n.text("Not available on this instance"))
-                    return
-                }
-                UIApplication.shared.open(url)
-            },
-            .init {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Update Metadata")
-                cell.textLabel?.textColor = .accent
-                return cell
-            } action: { _ in
-                presentMessage(L10n.text("Updating Instance Metadata"))
-                DispatchQueue.global().async {
-                    Account.shared.source?.populateInstanceInfo(forceUpdate: true)
-                    presentMessage(L10n.text("Instance Metadata Updated"))
-                }
-            },
-        ]))
-        result.append(.init(title: L10n.text("Application"), elements: [
-            .init {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("App Version: %@", appVersion)
-                return cell
-            } action: { _ in
-                UIPasteboard.general.string = appVersion
-                presentMessage(L10n.text("Copied"))
-            },
-            .init {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("License")
-                cell.textLabel?.textColor = .accent
-                return cell
-            } action: { tableView in
-                if let nav = tableView.parentViewController?.navigationController {
-                    nav.pushViewController(LicenseController())
-                } else {
-                    tableView.parentViewController?.present(LicenseController(), animated: true)
-                }
-            },
-            .init(configure: {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Get Source Code")
-                cell.textLabel?.textColor = .accent
-                return cell
-            }, action: { _ in
-                UIApplication.shared.open(sourceUrl)
-            }),
-            .init(configure: {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Report Problem")
-                cell.textLabel?.textColor = .accent
-                return cell
-            }, action: { _ in
-                UIApplication.shared.open(issueUrl)
-            }),
-        ]))
-        result.append(.init(title: L10n.text("Misc"), elements: [
-            //            .init {
-//                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-//                cell.textLabel?.text = "Access In Browser"
-//                cell.textLabel?.textColor = .accent
-//                return cell
-//            } action: { tableView in
-//                if let nav = tableView.parentViewController?.navigationController {
-//                    nav.pushViewController(MisskeySafariController())
-//                } else {
-//                    tableView.parentViewController?.present(MisskeySafariController(), animated: true)
-//                }
-//            },
-            .init {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Clear Cache")
-                cell.textLabel?.textColor = .accent
-                return cell
-            } action: { _ in
-                SDImageCache.shared.clearMemory()
-                SDImageCache.shared.clearDisk()
-                try? FileManager.default.removeItem(at: temporaryDirectory)
-                try? FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
-                presentMessage(L10n.text("Cache Cleared"))
-            },
-        ]))
-        result.append(.init(title: L10n.text("Thanks"), elements:
-            thanks.map { item -> TableSection.TableElement in
-                .init {
-                    let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                    cell.textLabel?.text = item.name
-                    return cell
-                } action: { anchor in
-                    if let url = item.url {
-                        if UIApplication.shared.canOpenURL(url) {
-                            UIApplication.shared.open(url)
-                        } else {
-                            ControllerRouting.pushing(deepLink: url.absoluteString, referencer: anchor)
-                        }
-                    }
-                }
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.preferredContentSizeCategory != previousTraitCollection?.preferredContentSizeCategory {
+            viewIfLoaded?.setNeedsLayout()
+        }
+    }
 
-            }))
-        sections = result
+    @objc private func close() {
+        navigationController?.dismiss(animated: true)
+    }
+
+    private func updateRows() {
+        sections = [
+            Section(title: L10n.text("Account"), rows: [
+                copyRow(L10n.text("Account"), value: source?.user.absoluteUsername),
+                copyRow(L10n.text("User ID"), value: source?.user.userId),
+                Row(title: L10n.text("Sign Out"), kind: .destructive) { [weak self] in
+                    self?.confirmSignOut()
+                },
+            ]),
+            Section(title: L10n.text("Server"), rows: [
+                copyRow(L10n.text("Server"), value: source?.instance.name),
+                copyRow(L10n.text("Server Version"), value: source?.instance.version),
+                Row(title: L10n.text("Contact Admin")) { [weak self] in
+                    guard let email = self?.source?.instance.maintainerEmail,
+                          email.isValidEmail,
+                          let url = URL(string: "mailto:\(email)")
+                    else {
+                        presentError(L10n.text("Not available on this instance"))
+                        return
+                    }
+                    UIApplication.shared.open(url)
+                },
+                Row(title: L10n.text("Rules")) { [weak self] in
+                    guard let str = self?.source?.instance.tosUrl,
+                          let url = URL(string: str),
+                          url.scheme?.lowercased().hasPrefix("http") == true
+                    else {
+                        presentError(L10n.text("Not available on this instance"))
+                        return
+                    }
+                    UIApplication.shared.open(url)
+                },
+                Row(title: L10n.text("Refresh Server Info")) { [weak self] in
+                    guard let source = self?.source else { return }
+                    presentMessage(L10n.text("Updating Instance Metadata"))
+                    DispatchQueue.global().async {
+                        source.populateInstanceInfo(forceUpdate: true)
+                        presentMessage(L10n.text("Instance Metadata Updated"))
+                    }
+                },
+            ]),
+            Section(title: L10n.text("Storage"), rows: [
+                Row(title: L10n.text("Clear Cache")) {
+                    SDImageCache.shared.clearMemory()
+                    SDImageCache.shared.clearDisk()
+                    try? FileManager.default.removeItem(at: temporaryDirectory)
+                    try? FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+                    presentMessage(L10n.text("Cache Cleared"))
+                },
+            ]),
+            Section(title: L10n.text("About"), rows: [
+                copyRow(L10n.text("App Version"), value: appVersion),
+                Row(title: L10n.text("Licenses"), kind: .disclosure) { [weak self] in
+                    self?.navigationController?.pushViewController(LicenseController(), animated: true)
+                },
+                Row(title: L10n.text("Source Code")) { UIApplication.shared.open(sourceUrl) },
+                Row(title: L10n.text("Report Issue")) { UIApplication.shared.open(issueUrl) },
+            ]),
+        ]
+        tableView.reloadData()
+    }
+
+    private func copyRow(_ title: String, value: String?) -> Row {
+        guard let value, !value.isEmpty else {
+            return Row(title: title, value: L10n.text("Unknown"), kind: .value)
+        }
+        return Row(title: title, value: value, kind: .value) {
+            UIPasteboard.general.string = value
+            presentMessage(L10n.text("Copied"))
+        }
+    }
+
+    private func confirmSignOut() {
+        let title = L10n.text("Sign Out")
+        let alert = UIAlertController(title: title, message: L10n.text("Are you sure you want to sign out?"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: title, style: .destructive) { [weak self] _ in
+            guard let presenter = self?.navigationController?.presentingViewController else { return }
+            // The root can present login after the settings sheet has cleared.
+            presenter.dismiss(animated: true) {
+                if let id = Account.shared.source?.receiptId {
+                    Account.shared.delete(receiptID: id)
+                }
+                Account.shared.deactivateCurrent()
+            }
+        })
+        present(alert, animated: true)
     }
 }
 
-extension SettingController {
-    struct TableSection {
-        let title: String?
-        let elements: [TableElement]
-        struct TableElement {
-            let configure: () -> (UITableViewCell)
-            let action: (_ tableView: UITableView) -> Void
+private extension SettingController {
+    struct Section {
+        let title: String
+        let rows: [Row]
+    }
+
+    struct Row {
+        enum Kind {
+            case value, action, destructive, disclosure
         }
+
+        let title: String
+        var value: String? = nil
+        var kind: Kind = .action
+        var action: (() -> Void)? = nil
     }
 }
 
@@ -298,25 +189,49 @@ extension SettingController: UITableViewDelegate, UITableViewDataSource {
     }
 
     func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int {
-        sections[safe: section]?.elements.count ?? 0
-    }
-
-    func tableView(_: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        sections[safe: indexPath.section]?
-            .elements[safe: indexPath.row]?
-            .configure()
-            ?? .init(style: .default, reuseIdentifier: nil)
+        sections[section].rows.count
     }
 
     func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
-        sections[safe: section]?.title
+        sections[section].title
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let row = sections[indexPath.section].rows[indexPath.row]
+        let cell = tableView.dequeueReusableCell(withIdentifier: "SettingRow", for: indexPath)
+        var content = cell.defaultContentConfiguration()
+        if row.kind == .value {
+            content = stacksValues ? .subtitleCell() : .valueCell()
+        }
+        content.text = row.title
+        content.secondaryText = row.value
+        content.textProperties.numberOfLines = 0
+        content.secondaryTextProperties.numberOfLines = 0
+        switch row.kind {
+        case .action:
+            content.textProperties.color = .accent
+        case .destructive:
+            content.textProperties.color = .systemRed
+        case .value, .disclosure:
+            break
+        }
+        cell.contentConfiguration = content
+        cell.accessoryType = row.kind == .disclosure ? .disclosureIndicator : .none
+        cell.selectionStyle = row.action == nil ? .none : .default
+        cell.isAccessibilityElement = true
+        cell.accessibilityLabel = row.title
+        cell.accessibilityValue = row.value
+        cell.accessibilityHint = row.kind == .value && row.action != nil ? L10n.text("Copies to the clipboard") : nil
+        cell.accessibilityTraits = row.action == nil ? .staticText : .button
+        return cell
+    }
+
+    func tableView(_: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+        sections[indexPath.section].rows[indexPath.row].action != nil ? indexPath : nil
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        sections[safe: indexPath.section]?
-            .elements[safe: indexPath.row]?
-            .action(tableView)
-        tableView.reloadRows(at: [indexPath], with: .none)
+        sections[indexPath.section].rows[indexPath.row].action?()
     }
 }

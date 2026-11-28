@@ -99,14 +99,6 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
         return button
     }()
 
-    let buttonAcknowledge: UIButton = {
-        let ret = UIButton()
-        ret.setTitle(L10n.text("Made with love by @Lakr233"), for: .normal)
-        ret.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
-        ret.setTitleColor(.systemGray3, for: .normal)
-        return ret
-    }()
-
     let activityIndicator: UIActivityIndicatorView = {
         let ret = UIActivityIndicatorView()
         ret.alpha = 0
@@ -145,7 +137,6 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
         buttonBeginLogin.addTarget(self, action: #selector(beginLogin), for: .touchUpInside)
         textFieldInputHost.addTarget(self, action: #selector(updateText), for: .editingChanged)
         textFieldInputHost.delegate = self
-        buttonAcknowledge.addTarget(self, action: #selector(openAcknowledge), for: .touchUpInside)
         buttonLearnMore.addTarget(self, action: #selector(openLearnMore), for: .touchUpInside)
         buttonCancel.addTarget(self, action: #selector(cancelLogin), for: .touchUpInside)
         for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] {
@@ -221,7 +212,6 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
         view.addSubview(buttonLearnMore)
         view.addSubview(buttonBeginLogin)
         view.addSubview(activityIndicator)
-        view.addSubview(buttonAcknowledge)
         view.addSubview(buttonCancel)
     }
 
@@ -233,7 +223,6 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
         // folded like a laptop the title and form go above it, clear of the keyboard
         let headerRegion = foldRegion.firstRegion
         let formRegion = foldRegion.fold == .vertical ? foldRegion.secondRegion : foldRegion.firstRegion
-        let footerRegion = foldRegion.fold == .horizontal ? foldRegion.secondRegion : foldRegion.firstRegion
         icon.snp.remakeConstraints { x in
             x.centerX.equalTo(headerRegion)
             x.width.height.equalTo(50)
@@ -287,10 +276,6 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
         }
         activityIndicator.snp.remakeConstraints { x in
             x.center.equalTo(buttonBeginLogin.snp.center)
-        }
-        buttonAcknowledge.snp.remakeConstraints { x in
-            x.bottom.equalTo(footerRegion).offset(-20)
-            x.centerX.equalTo(footerRegion)
         }
         buttonCancel.snp.remakeConstraints { x in
             x.centerX.equalTo(textFieldInputHost)
@@ -448,15 +433,6 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
     func textFieldShouldReturn(_: UITextField) -> Bool {
         withMainActor { self.beginLogin() }
         return true
-    }
-
-    @objc
-    func openAcknowledge() {
-        UIApplication.shared.open(
-            URL(string: "https://github.com/Lakr233/Kimis")!,
-            options: [:],
-            completionHandler: nil,
-        )
     }
 
     @objc

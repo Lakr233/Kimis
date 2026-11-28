@@ -9,10 +9,11 @@ import Combine
 import Source
 import UIKit
 
-class TabBarController: UITabBarController {
+class TabBarController: UITabBarController, UITabBarControllerDelegate {
     weak var source: Source? = Account.shared.source
     var cancellable: Set<AnyCancellable> = []
 
+    private let settingsItemController = UIViewController()
     private var previousSelection = 0
     private var closedDuoRail: ClosedDuoRail?
     private var wantsClosedDuoRail = false
@@ -45,6 +46,14 @@ class TabBarController: UITabBarController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        delegate = self
+        // Keep the gear in the native tab bar, but handle it as an action, not a destination.
+        settingsItemController.tabBarItem = UITabBarItem(
+            title: "",
+            image: .fluent(.settings_filled),
+            tag: 4,
+        )
+        settingsItemController.tabBarItem.accessibilityLabel = L10n.text("Settings")
         viewControllers = [
             // idx: 0
             Self.createTabPage(
@@ -67,10 +76,7 @@ class TabBarController: UITabBarController {
                 withController: SmallNotificationController(),
             ),
             // idx: 4
-            Self.createTabPage(
-                withImage: UIImage.fluent(.settings_filled),
-                withController: SettingController(),
-            ),
+            settingsItemController,
         ]
 
         source?.notifications.$badgeCount
@@ -202,7 +208,15 @@ class TabBarController: UITabBarController {
         return tabBar.window === window && !tabBar.isHidden && isRightRail(barFrame) ? barFrame : nil
     }
 
+    func tabBarController(_: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
+        guard viewController === settingsItemController else { return true }
+        SettingController.show(from: self)
+        return false
+    }
+
     override func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+        // The selection delegate also handles the Duo rail's gear tap.
+        guard item !== settingsItemController.tabBarItem else { return }
         guard let index = tabBar.items?.firstIndex(of: item) else {
             #if DEBUG
                 fatalError("malformed application view tree")
@@ -298,7 +312,7 @@ private final class ClosedDuoRail: UIView {
             L10n.text("Discover"),
             String(localized: "Profile"),
             L10n.text("Notification"),
-            L10n.text("Setting"),
+            L10n.text("Settings"),
         ]
 
         addSubview(capsule)
