@@ -154,15 +154,6 @@
       }
     },
     {
-      "identity" : "subviewattachingtextview",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/vlas-voloshin/SubviewAttachingTextView",
-      "state" : {
-        "revision" : "6025828b6c05fbf5529616a70c702f7425899fe5",
-        "version" : "1.5.1"
-      }
-    },
-    {
       "identity" : "swift-cmark",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swiftlang/swift-cmark",

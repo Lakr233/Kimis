@@ -7,7 +7,6 @@
 
 import Foundation
 import SDWebImage
-import SubviewAttachingTextView
 import UIKit
 
 private let placeholder = UIImage(
@@ -17,29 +16,12 @@ private let placeholder = UIImage(
 .withRoundedCorners(radius: 8)
 
 extension TextParser {
-    class ImageAttachment: SubviewTextAttachment {
-        private let provider: TextAttachedViewProvider
+    final class ImageAttachment: TextViewAttachment {
+        private let target: UIImage
 
-        init(image: UIImage, size: CGSize, tintColor: UIColor) {
-            provider = ImageAttachmentProvider(image: image, size: size, tintColor: tintColor)
-            super.init(viewProvider: provider)
-        }
-
-        @available(*, unavailable)
-        required init?(coder _: NSCoder) {
-            fatalError("init(coder:) has not been implemented")
-        }
-    }
-
-    private class ImageAttachmentProvider: TextAttachedViewProvider {
-        let target: UIImage
-        let tintColor: UIColor
-        let size: CGSize
-
-        init(image: UIImage, size: CGSize, tintColor: UIColor) {
+        init(image: UIImage, size: CGSize) {
             target = image
-            self.size = size
-            self.tintColor = tintColor
+            super.init(layoutBounds: CGRect(x: 0, y: -2, width: size.width, height: size.height))
         }
 
         @available(*, unavailable)
@@ -47,40 +29,22 @@ extension TextParser {
             fatalError("init(coder:) has not been implemented")
         }
 
-        func instantiateView(for _: SubviewTextAttachment, in _: SubviewAttachingTextViewBehavior) -> UIView {
+        override func makeView() -> UIView {
             let view = UIImageView(image: target)
             view.contentMode = .scaleAspectFit
             view.layer.minificationFilter = .trilinear
             return view
         }
-
-        func bounds(for _: SubviewTextAttachment, textContainer _: NSTextContainer?, proposedLineFragment _: CGRect, glyphPosition _: CGPoint) -> CGRect {
-            CGRect(x: 0, y: -2, width: size.width, height: size.height)
-        }
     }
 
-    class RemoteImageAttachment: SubviewTextAttachment {
-        let provider: TextAttachedViewProvider
-        init(url: URL, size: CGSize, cornerRadius: CGFloat = 0) {
-            provider = RemoteImageAttachmentProvider(url: url, size: size, cornerRadius: cornerRadius)
-            super.init(viewProvider: provider)
-        }
-
-        @available(*, unavailable)
-        required init?(coder _: NSCoder) {
-            fatalError("init(coder:) has not been implemented")
-        }
-    }
-
-    private class RemoteImageAttachmentProvider: TextAttachedViewProvider {
-        let url: URL
-        let size: CGSize
-        let cornerRadius: CGFloat
+    final class RemoteImageAttachment: TextViewAttachment {
+        private let url: URL
+        private let cornerRadius: CGFloat
 
         init(url: URL, size: CGSize, cornerRadius: CGFloat = 0) {
             self.url = url
-            self.size = size
             self.cornerRadius = cornerRadius
+            super.init(layoutBounds: CGRect(x: 0, y: -2, width: size.width, height: size.height))
         }
 
         @available(*, unavailable)
@@ -88,17 +52,13 @@ extension TextParser {
             fatalError("init(coder:) has not been implemented")
         }
 
-        func instantiateView(for _: SubviewTextAttachment, in _: SubviewAttachingTextViewBehavior) -> UIView {
+        override func makeView() -> UIView {
             let view = NoteRemoteImageView(url: url, placeholder: placeholder)
             view.contentMode = .scaleAspectFit
             view.layer.minificationFilter = .trilinear
             view.clipsToBounds = true
             view.layer.cornerRadius = cornerRadius
             return view
-        }
-
-        func bounds(for _: SubviewTextAttachment, textContainer _: NSTextContainer?, proposedLineFragment _: CGRect, glyphPosition _: CGPoint) -> CGRect {
-            .init(x: 0, y: -2, width: size.width, height: size.height)
         }
     }
 }
@@ -151,41 +111,25 @@ final class NoteRemoteImageView: UIImageView, NoteRowImageConsumer {
 
 // MarkdownView renders image markup as links. Keep body images in the same
 // TextKit layout as the existing MFM text, emoji, and links instead.
-final class NoteInlineImageAttachment: SubviewTextAttachment {
+final class NoteInlineImageAttachment: TextViewAttachment {
+    fileprivate let url: URL
+    fileprivate let alt: String
+    fileprivate let requiresReveal: Bool
+
     init(url: URL, alt: String, width: CGFloat, requiresReveal: Bool) {
-        super.init(viewProvider: NoteInlineImageProvider(
-            url: url,
-            alt: alt,
-            width: width,
-            requiresReveal: requiresReveal,
-        ))
+        self.url = url
+        self.alt = alt
+        self.requiresReveal = requiresReveal
+        super.init(layoutBounds: CGRect(x: 0, y: 0, width: width, height: width * 9 / 16))
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
-}
 
-private final class NoteInlineImageProvider: TextAttachedViewProvider {
-    let url: URL
-    let alt: String
-    let size: CGSize
-    let requiresReveal: Bool
-
-    init(url: URL, alt: String, width: CGFloat, requiresReveal: Bool) {
-        self.url = url
-        self.alt = alt
-        size = CGSize(width: width, height: width * 9 / 16)
-        self.requiresReveal = requiresReveal
-    }
-
-    func instantiateView(for _: SubviewTextAttachment, in _: SubviewAttachingTextViewBehavior) -> UIView {
-        NoteInlineImageView(provider: self)
-    }
-
-    func bounds(for _: SubviewTextAttachment, textContainer _: NSTextContainer?, proposedLineFragment _: CGRect, glyphPosition _: CGPoint) -> CGRect {
-        CGRect(origin: .zero, size: size)
+    override func makeView() -> UIView {
+        NoteInlineImageView(attachment: self)
     }
 }
 
@@ -212,29 +156,12 @@ final class NoteBodyTextView: TextView, NoteRowImageConsumer {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let images = subviews.compactMap { $0 as? NoteInlineImageView }
         let previousImages = laidOutImages
-        laidOutImages.removeAll(keepingCapacity: true)
-        guard !images.isEmpty else {
-            viewportObservations.removeAll()
-            return
-        }
-
-        // The attachment library creates views even for glyphs omitted by the timeline line limit.
-        let visibleGlyphs = layoutManager.glyphRange(for: textContainer)
-        let byProvider = images.reduce(into: [ObjectIdentifier: NoteInlineImageView]()) { views, image in
-            views[ObjectIdentifier(image.provider)] = image
-        }
-        textStorage.enumerateAttribute(.attachment, in: textStorage.full) { attachment, range, _ in
-            guard let attachment = attachment as? NoteInlineImageAttachment,
-                  let image = byProvider[ObjectIdentifier(attachment.viewProvider)]
-            else { return }
-            let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
-            let visible = NSLocationInRange(glyph, visibleGlyphs)
-                && !NSLocationInRange(glyph, layoutManager.truncatedGlyphRange(inLineFragmentForGlyphAt: glyph))
-                && !image.isHidden && bounds.intersects(image.frame)
+        laidOutImages = subviews.compactMap {
+            guard let image = $0 as? NoteInlineImageView else { return nil }
+            let visible = !image.isHidden && bounds.intersects(image.frame)
             image.alpha = visible ? 1 : 0
-            if visible { laidOutImages.append(image) }
+            return visible ? image : nil
         }
         previousImages.filter { previous in !laidOutImages.contains { $0 === previous } }.forEach { $0.cancelLoad() }
         loadImagesInViewport()
@@ -306,7 +233,7 @@ final class NoteBodyTextView: TextView, NoteRowImageConsumer {
 }
 
 private final class NoteInlineImageView: UIView {
-    let provider: NoteInlineImageProvider
+    private let attachment: NoteInlineImageAttachment
     private let imageView = UIImageView()
     private let label = UILabel()
     private let button = UIButton(type: .system)
@@ -319,9 +246,9 @@ private final class NoteInlineImageView: UIView {
     var canInteract: Bool { !button.isHidden }
     var needsImage: Bool { revealed && !isHidden && imageView.image == nil && !failed }
 
-    init(provider: NoteInlineImageProvider) {
-        self.provider = provider
-        revealed = !provider.requiresReveal
+    init(attachment: NoteInlineImageAttachment) {
+        self.attachment = attachment
+        revealed = !attachment.requiresReveal
         super.init(frame: .zero)
         clipsToBounds = true
         layer.cornerRadius = 8
@@ -364,7 +291,7 @@ private final class NoteInlineImageView: UIView {
         let id = UUID()
         requestID = id
         let pending = SDWebImageManager.shared.loadImage(
-            with: provider.url,
+            with: attachment.url,
             options: [.scaleDownLargeImages],
             context: [
                 .imageLoader: Self.downloader,
@@ -396,10 +323,10 @@ private final class NoteInlineImageView: UIView {
         button.isHidden = revealed && !loaded
         label.isHidden = !revealed || loaded
         let fallback = failed ? L10n.text("Unable to Load Data") : String(localized: "Loading Image…")
-        label.text = provider.alt.isEmpty ? fallback : "\(provider.alt)\n\(fallback)"
+        label.text = attachment.alt.isEmpty ? fallback : "\(attachment.alt)\n\(fallback)"
         let reveal = String(localized: "Reveal Image")
         button.setTitle(revealed ? nil : reveal, for: .normal)
-        button.accessibilityLabel = revealed ? (provider.alt.isEmpty ? String(localized: "View Image") : provider.alt) : reveal
+        button.accessibilityLabel = revealed ? (attachment.alt.isEmpty ? String(localized: "View Image") : attachment.alt) : reveal
     }
 
     @objc private func tapped() {

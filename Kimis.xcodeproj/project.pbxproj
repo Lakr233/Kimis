@@ -12,7 +12,6 @@
 		505318F6297EAC07005E30DE /* KeychainAccess in Frameworks */ = {isa = PBXBuildFile; productRef = 505318F5297EAC07005E30DE /* KeychainAccess */; };
 		5066F6962E8BD63300857C1E /* GlyphixTextFx in Frameworks */ = {isa = PBXBuildFile; productRef = 5066F6952E8BD63300857C1E /* GlyphixTextFx */; };
 		50BED21429277D7800C9D7E2 /* SnapKit in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED21329277D7800C9D7E2 /* SnapKit */; };
-		50BED21A29277E2F00C9D7E2 /* SubviewAttachingTextView in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED21929277E2F00C9D7E2 /* SubviewAttachingTextView */; };
 		50BED21D29277E6500C9D7E2 /* SwifterSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED21C29277E6500C9D7E2 /* SwifterSwift */; };
 		50BED22029277EC200C9D7E2 /* SDWebImage in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED21F29277EC200C9D7E2 /* SDWebImage */; };
 		50BED22329277FE100C9D7E2 /* IQKeyboardManagerSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED22229277FE100C9D7E2 /* IQKeyboardManagerSwift */; };
@@ -59,7 +58,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				50BED21A29277E2F00C9D7E2 /* SubviewAttachingTextView in Frameworks */,
 				50BED22329277FE100C9D7E2 /* IQKeyboardManagerSwift in Frameworks */,
 				50BED21429277D7800C9D7E2 /* SnapKit in Frameworks */,
 				5011D503293B477C0088173F /* IDNA in Frameworks */,
@@ -126,7 +124,6 @@
 			name = Kimis;
 			packageProductDependencies = (
 				50BED21329277D7800C9D7E2 /* SnapKit */,
-				50BED21929277E2F00C9D7E2 /* SubviewAttachingTextView */,
 				50BED21C29277E6500C9D7E2 /* SwifterSwift */,
 				50BED21F29277EC200C9D7E2 /* SDWebImage */,
 				50BED22229277FE100C9D7E2 /* IQKeyboardManagerSwift */,
@@ -173,7 +170,6 @@
 			mainGroup = 50BED12729277CDE00C9D7E2;
 			packageReferences = (
 				50BED21229277D7800C9D7E2 /* XCRemoteSwiftPackageReference "SnapKit" */,
-				50BED21829277E2F00C9D7E2 /* XCRemoteSwiftPackageReference "SubviewAttachingTextView" */,
 				50BED21B29277E6500C9D7E2 /* XCRemoteSwiftPackageReference "SwifterSwift" */,
 				50BED21E29277EC200C9D7E2 /* XCRemoteSwiftPackageReference "SDWebImage" */,
 				50BED22129277FE100C9D7E2 /* XCRemoteSwiftPackageReference "IQKeyboardManager" */,
@@ -542,15 +538,6 @@
 				minimumVersion = 0.0.0;
 			};
 		};
-		50BED21829277E2F00C9D7E2 /* XCRemoteSwiftPackageReference "SubviewAttachingTextView" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/vlas-voloshin/SubviewAttachingTextView";
-			requirement = {
-				kind = versionRange;
-				maximumVersion = 999.999.999;
-				minimumVersion = 0.0.0;
-			};
-		};
 		50BED21B29277E6500C9D7E2 /* XCRemoteSwiftPackageReference "SwifterSwift" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/SwifterSwift/SwifterSwift";
@@ -649,11 +636,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 50BED21229277D7800C9D7E2 /* XCRemoteSwiftPackageReference "SnapKit" */;
 			productName = SnapKit;
-		};
-		50BED21929277E2F00C9D7E2 /* SubviewAttachingTextView */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 50BED21829277E2F00C9D7E2 /* XCRemoteSwiftPackageReference "SubviewAttachingTextView" */;
-			productName = SubviewAttachingTextView;
 		};
 		50BED21C29277E6500C9D7E2 /* SwifterSwift */ = {
 			isa = XCSwiftPackageProductDependency;

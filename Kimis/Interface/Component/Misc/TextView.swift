@@ -5,10 +5,49 @@
 //  Created by Lakr Aream on 2022/11/18.
 //
 
-import SubviewAttachingTextView
 import UIKit
 
-class TextView: SubviewAttachingTextView, UITextViewDelegate {
+// Text layout and off-main measurement both consume the same fixed attachment geometry.
+// The attributed payload carries no view or request state and may be shared by multiple rows.
+class TextViewAttachment: NSTextAttachment {
+    let layoutBounds: CGRect
+
+    init(layoutBounds: CGRect) {
+        self.layoutBounds = layoutBounds
+        super.init(data: nil, ofType: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func attachmentBounds(
+        for _: NSTextContainer?,
+        proposedLineFragment _: CGRect,
+        glyphPosition _: CGPoint,
+        characterIndex _: Int,
+    ) -> CGRect {
+        layoutBounds
+    }
+
+    override func image(forBounds _: CGRect, textContainer _: NSTextContainer?, characterIndex _: Int) -> UIImage? {
+        nil // TextKit reserves the space; the text view presents the content.
+    }
+
+    @MainActor func makeView() -> UIView {
+        fatalError("Missing attachment view")
+    }
+}
+
+class TextView: UITextView, UITextViewDelegate {
+    private struct AttachmentOccurrence: Hashable {
+        let characterIndex: Int
+        let attachmentID: ObjectIdentifier
+    }
+
+    private var attachmentViews: [AttachmentOccurrence: UIView] = [:]
+
     let allowEdit: Bool
     let allowSelection: Bool
     let allowTapOnLink: Bool
@@ -21,7 +60,20 @@ class TextView: SubviewAttachingTextView, UITextViewDelegate {
                 mutable.removeAttribute(.link, range: mutable.full)
                 text = mutable
             }
+            if !attachmentViews.isEmpty {
+                attachmentViews = attachmentViews.filter { key, view in
+                    if let text, key.characterIndex < text.length,
+                       let attachment = text.attribute(.attachment, at: key.characterIndex, effectiveRange: nil) as? TextViewAttachment,
+                       ObjectIdentifier(attachment) == key.attachmentID
+                    {
+                        return true
+                    }
+                    view.removeFromSuperview()
+                    return false
+                }
+            }
             super.attributedText = text
+            setNeedsLayout()
         }
     }
 
@@ -37,6 +89,9 @@ class TextView: SubviewAttachingTextView, UITextViewDelegate {
         allowTapOnLink = !disableLink
 
         super.init(frame: .zero, textContainer: nil)
+        // Opt into TextKit 1 up front, matching the measurement path and the
+        // engine previously used for glyph placement and native interaction.
+        _ = layoutManager
 
         delegate = self
 
@@ -63,6 +118,48 @@ class TextView: SubviewAttachingTextView, UITextViewDelegate {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layoutAttachmentViews()
+    }
+
+    private func layoutAttachmentViews() {
+        let manager = layoutManager
+        let glyphs = manager.glyphRange(for: textContainer)
+        let characters = glyphs.length == 0 ? NSRange(location: 0, length: 0)
+            : manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let insets = textContainerInset
+        let scale = max(1, window?.screen.scale ?? traitCollection.displayScale)
+        var next: [AttachmentOccurrence: UIView] = [:]
+
+        textStorage.enumerateAttribute(.attachment, in: characters, options: .longestEffectiveRangeNotRequired) { value, range, _ in
+            guard let attachment = value as? TextViewAttachment else { return }
+            for index in range.location ..< range.upperBound {
+                let glyph = manager.glyphIndexForCharacter(at: index)
+                guard NSLocationInRange(glyph, glyphs),
+                      !NSLocationInRange(glyph, manager.truncatedGlyphRange(inLineFragmentForGlyphAt: glyph))
+                else { continue }
+
+                let size = manager.attachmentSize(forGlyphAt: glyph)
+                guard size.width > 0, size.height > 0 else { continue }
+                let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+                let position = manager.location(forGlyphAt: glyph)
+                let x = line.minX + position.x + insets.left
+                let y = line.minY + position.y + insets.top - size.height
+                let key = AttachmentOccurrence(characterIndex: index, attachmentID: ObjectIdentifier(attachment))
+                let view = attachmentViews.removeValue(forKey: key) ?? attachment.makeView()
+                UIView.performWithoutAnimation {
+                    view.frame = CGRect(origin: CGPoint(x: (x * scale).rounded() / scale, y: (y * scale).rounded() / scale), size: size)
+                    if view.superview !== self { addSubview(view) }
+                }
+                next[key] = view
+            }
+        }
+
+        attachmentViews.values.forEach { $0.removeFromSuperview() }
+        attachmentViews = next
     }
 
     @objc func textViewDidChangeSelection(_ textView: UITextView) {
