@@ -153,8 +153,8 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         guard canApplyPagerUpdate(), bounds.width == width,
               traitCollection.preferredContentSizeCategory == contentSizeCategory else { return false }
         // Don't fight the reader's scrolling when new typography changes row heights.
-        return renderedContentSizeCategory == nil || renderedContentSizeCategory == contentSizeCategory
-            || canApplyPrepend(includingLegacy: true)
+        guard let renderedContentSizeCategory else { return true }
+        return renderedContentSizeCategory == contentSizeCategory || canApplyPrepend(includingLegacy: true)
     }
 
     func prepareViewportForFontChange(to category: UIContentSizeCategory, excluding removed: Set<UUID> = []) {
