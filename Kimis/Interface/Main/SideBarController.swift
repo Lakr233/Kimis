@@ -20,6 +20,12 @@ class SideBarController: ViewController, UINavigationControllerDelegate {
                 make.top.right.bottom.equalToSuperview()
                 make.left.equalTo(controlPanel.snp.right)
             }
+            // Sidebar tabs reuse their controllers, so refresh the profile title before the next frame.
+            if let split = newValue as? LLSplitController,
+               let nav = split.leftController as? LLNavController
+            {
+                nav.syncProfileTitleVisibilityOnEntry()
+            }
         }
         get { _contentController }
     }

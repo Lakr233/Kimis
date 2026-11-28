@@ -250,6 +250,16 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         }
     }
 
+    func syncProfileTitleVisibilityOnEntry() {
+        guard let profile = associatedNavigationController.topViewController as? CurrentUserViewController else { return }
+        let hideTitle = !profile.determineTitleShouldShow()
+        UIView.performWithoutAnimation {
+            titleLabel.layer.removeAnimation(forKey: "opacity")
+            titleLabel.alpha = hideTitle ? 0 : 1
+        }
+        currentLayoutRequest.transparentTitle = hideTitle
+    }
+
     @objc func popCurrent() {
         guard viewControllers.count > 1 else {
             return
