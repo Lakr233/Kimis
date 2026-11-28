@@ -14,5 +14,10 @@ extension NotificationCell {
             super.init(style: style, reuseIdentifier: reuseIdentifier)
             container.backgroundColor = .separator
         }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            container.frame = contentView.bounds
+        }
     }
 }

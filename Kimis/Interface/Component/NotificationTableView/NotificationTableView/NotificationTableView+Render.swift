@@ -29,12 +29,14 @@ extension NotificationTableView {
         readAllBefore: Date,
         cachedRenoteTarget: (String) -> String? = { _ in nil },
     ) -> [NotificationCell.Context] {
-        var build: [NotificationCell.Context] = [.init(kind: .separator)]
+        var build: [NotificationCell.Context] = []
         for row in RemoteNotification.listRows(from: target, cachedRenoteTarget: cachedRenoteTarget) {
+            if !build.isEmpty {
+                build.append(.init(kind: .separator))
+            }
             let context = NotificationCell.Context(representing: row)
             context.read = row.isRead(beforeOrAt: readAllBefore)
             build.append(context)
-            build.append(.init(kind: .separator))
         }
         return build
     }

@@ -39,8 +39,9 @@ extension NotificationCell {
             titleTextView.textContainer.maximumNumberOfLines = Self.titleLineLimit
             mainTextView.textContainer.maximumNumberOfLines = Self.descriptionLineLimit
 
-            compactLabel.numberOfLines = 1
-            compactLabel.lineBreakMode = .byTruncatingTail
+            compactLabel.numberOfLines = 0
+            compactLabel.lineBreakMode = .byWordWrapping
+            compactLabel.lineBreakStrategy = []
             compactLabel.textAlignment = .left
             compactLabel.textColor = .systemBlackAndWhite
             compactLabel.isHidden = true
@@ -274,11 +275,22 @@ extension NotificationCell.MainCell.Snapshot {
             let baseSize = CGFloat(AppConfig.current.defaultNoteFontSize) + IH.preferredFontSizeOffset(usingWidth: width)
             let font = fontMetrics.scaledFont(for: .systemFont(ofSize: baseSize), compatibleWith: traits)
             compactLine = CompactLine(text: text, font: font)
+            // Measure with the label's wrapping settings at its final width, excluding the unread dot.
+            let labelWidth = max(0, contentWidth - horizontalSpacing - unreadSize)
+            let paragraphStyle = NSMutableParagraphStyle()
+            paragraphStyle.lineBreakMode = .byWordWrapping
+            paragraphStyle.lineBreakStrategy = []
+            let textHeight = labelWidth > 0 ? (text as NSString).boundingRect(
+                with: CGSize(width: labelWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: font, .paragraphStyle: paragraphStyle],
+                context: nil,
+            ).height : 0
             mainTextViewRect = CGRect(
                 x: contentAlignment,
                 y: padding,
-                width: max(0, contentWidth - horizontalSpacing - unreadSize),
-                height: max(glyphSize, ceil(font.lineHeight)),
+                width: labelWidth,
+                height: max(glyphSize, ceil(max(textHeight, font.lineHeight))),
             )
             actionViewRect.origin.y = mainTextViewRect.midY - glyphSize / 2
             unreadTintViewRect = CGRect(
