@@ -13,9 +13,16 @@ extension TextParser {
         withNote note: Note?,
         removeDuplicatedNewLines: Bool = false,
         inlineImageWidth: CGFloat? = nil,
+        contentSizeCategory: UIContentSizeCategory? = nil,
     ) -> NSMutableAttributedString {
         guard let note else { return .init(string: "") }
         guard let user = source?.users.retain(note.userId) else { return .init(string: "") }
+
+        let previousCategory = options.contentSizeCategory
+        if let contentSizeCategory { options.contentSizeCategory = contentSizeCategory }
+        defer {
+            if contentSizeCategory != nil { options.contentSizeCategory = previousCategory }
+        }
 
         var content = note.text
         content = content.replacingOccurrences(of: "\u{034F}", with: "")

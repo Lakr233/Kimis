@@ -5,10 +5,11 @@
 //  Created by Lakr Aream on 2022/11/21.
 //
 
-import Foundation
+import UIKit
 
 extension NoteCell.Context {
-    func renderLayout(usingWidth width: CGFloat) {
+    func renderLayout(usingWidth width: CGFloat, contentSizeCategory: UIContentSizeCategory) {
+        self.contentSizeCategory = contentSizeCategory
         // this is not thread safe impl, setting snapshot = nil may result empty cell
         let containerWidth = IH.containerWidth(usingWidth: width)
         switch kind {

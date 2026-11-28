@@ -243,7 +243,10 @@ extension NotePreviewSimple.Snapshot {
 
         let contentWidth = width - spacing * 2
 
-        let mainText = textParser.compileNoteBody(withNote: targetNote)
+        let mainText = textParser.compileNoteBody(
+            withNote: targetNote,
+            contentSizeCategory: textParser.options.contentSizeCategory ?? context?.contentSizeCategory,
+        )
         let mainTextHeight = mainText
             .measureHeight(usingWidth: contentWidth, lineLimit: NotePreviewSimple.mainTextLimit)
         let mainTextRect = CGRect(

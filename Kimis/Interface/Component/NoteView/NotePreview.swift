@@ -370,7 +370,9 @@ extension NotePreview.Snapshot {
             height: userTextHeight,
         )
 
-        let mainText = textParser.compileNoteBody(withNote: note, inlineImageWidth: contentWidth)
+        let mainText = textParser.compileNoteBody(
+            withNote: note, inlineImageWidth: contentWidth, contentSizeCategory: context.contentSizeCategory,
+        )
         let mainTextHeight = mainText
             .measureHeight(usingWidth: contentWidth, lineLimit: NotePreview.mainTextLimit)
         let mainTextViewRect = CGRect(

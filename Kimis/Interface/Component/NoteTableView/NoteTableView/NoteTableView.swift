@@ -21,6 +21,7 @@ class NoteTableView: TableView {
     var renderTicket = UUID()
 
     var context: [NoteCell.Context] = []
+    var renderedContentSizeCategory: UIContentSizeCategory?
     var showsEmptyFooter: Bool { true }
     let progressIndicator = ProgressFooterView()
     @Published var footerProgressWorkingJobs = 0 {
@@ -66,6 +67,14 @@ class NoteTableView: TableView {
         super.layoutSubviews()
     }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if option.useBuiltinRender,
+           previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            refreshCaller.send(true)
+        }
+    }
+
     func didSelect(_ note: NoteID) {
         if let onSelect {
             onSelect(note)
@@ -78,7 +87,10 @@ class NoteTableView: TableView {
         let visibleIndexPaths = indexPathsForVisibleRows ?? []
         for indexPath in visibleIndexPaths {
             let context = retainContext(atIndexPath: indexPath)
-            context?.renderLayout(usingWidth: bounds.width)
+            // A width-only refresh must not mix old and new categories within the table.
+            if let context, bounds.width > 0 {
+                context.renderLayout(usingWidth: bounds.width, contentSizeCategory: context.contentSizeCategory)
+            }
         }
         updateAndReconfigureVisibleCells()
     }

@@ -25,6 +25,8 @@ extension NotificationTableView {
         .receive(on: DispatchQueue.main)
         .sink { [weak self] value in
             guard let self else { return }
+            let width = bounds.width
+            guard width > 0 else { return }
             let ticket = UUID()
             let contentSizeCategory = traitCollection.preferredContentSizeCategory
             renderTicket = ticket
@@ -32,7 +34,7 @@ extension NotificationTableView {
                 self.requestRenderUpdate(
                     target: value.0,
                     readAllBefore: value.1,
-                    width: value.2,
+                    width: width,
                     contentSizeCategory: contentSizeCategory,
                     ticket: ticket,
                 )

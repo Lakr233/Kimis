@@ -29,9 +29,8 @@ extension NSAttributedString {
     }
 
     func measureHeight(usingWidth width: CGFloat, lineLimit: Int = 0, lineBreakMode: NSLineBreakMode = .byTruncatingTail) -> CGFloat {
-        if string.trimmingCharacters(in: .whitespacesAndNewlines).count <= 0 {
-            return 0
-        }
+        // Positive infinity is intentional for single-line, unconstrained measurements.
+        guard width > 0, !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return 0 }
         let textStorage = NSTextStorage(attributedString: self)
         let textContainer = NSTextContainer(size: CGSize(width: width, height: .infinity))
         let layoutManager = NSLayoutManager()

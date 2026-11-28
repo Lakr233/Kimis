@@ -14,13 +14,15 @@ extension TimelineFeedView {
 
         var original: PatchResult?
         var width: CGFloat = 0
-        var copyingContexts = false
+        var contentSizeCategory: UIContentSizeCategory = .large
+        var capturesRevision = false
 
         let item = DispatchWorkItem {
             guard self.canApplyPagerUpdate() else { return }
             original = self.patchResult
             width = self.bounds.width
-            copyingContexts = self.usesList
+            contentSizeCategory = self.traitCollection.preferredContentSizeCategory
+            capturesRevision = self.usesList
         }
         DispatchQueue.main.asyncAndWait(execute: item)
 
@@ -32,19 +34,26 @@ extension TimelineFeedView {
                 order: upstream.orderEqualAndBefore,
                 context: translate(rows: upstream.rows),
             )
-            reloadWithRenderOnly(source: compile, usingWidth: width, copyingContexts: copyingContexts)
+            reloadWithRenderOnly(
+                source: compile, usingWidth: width, contentSizeCategory: contentSizeCategory,
+                capturesRevision: capturesRevision,
+            )
         } else {
             let patches = timeline.obtainPatches(after: rollingBuild.order)
             print("[*] timeline table view fetched \(patches.count) patches")
             if patches.isEmpty {
-                reloadWithRenderOnly(source: rollingBuild, usingWidth: width, copyingContexts: copyingContexts)
+                reloadWithRenderOnly(
+                    source: rollingBuild, usingWidth: width, contentSizeCategory: contentSizeCategory,
+                    capturesRevision: capturesRevision,
+                )
             } else {
                 for patch in patches {
                     guard kApplyPatchAndRenderWithReload(
                         transactionApplyTo: &rollingBuild,
                         tableViewWidth: width,
                         patch: patch,
-                        copyingContexts: copyingContexts,
+                        contentSizeCategory: contentSizeCategory,
+                        capturesRevision: capturesRevision,
                     ) else { return }
                 }
             }
@@ -55,7 +64,8 @@ extension TimelineFeedView {
         transactionApplyTo patchContainer: inout PatchResult,
         tableViewWidth width: CGFloat,
         patch: TimelineSource.Patch,
-        copyingContexts: Bool,
+        contentSizeCategory: UIContentSizeCategory,
+        capturesRevision: Bool,
     ) -> Bool {
         assert(DispatchQueue.isCurrent(_dataBuildQueue))
 
@@ -120,19 +130,23 @@ extension TimelineFeedView {
             )
         }
 
-        let result = Self.preparedResult(patchContainer, copyingContexts: copyingContexts)
+        let result = Self.preparedResult(patchContainer)
         let renderTarget = result.context
         let render = DispatchWorkItem {
-            NoteCell.Context.renderLayouts(for: renderTarget, width: width, capturingTimelineRevision: copyingContexts)
+            NoteCell.Context.renderLayouts(
+                for: renderTarget, width: width, contentSizeCategory: contentSizeCategory,
+                capturingTimelineRevision: capturesRevision,
+            )
         }
         renderQueue.asyncAndWait(execute: render)
 
         var applied = false
         let item = DispatchWorkItem {
-            guard self.canApplyPagerUpdate(), self.bounds.width == width else { return }
+            guard self.canApplyRender(width: width, contentSizeCategory: contentSizeCategory) else { return }
             if spliceID == nil, insertContentHeight || preserveViewport {
                 guard self.canApplyPrepend(includingLegacy: preserveViewport) else { return }
             }
+            self.prepareViewportForFontChange(to: contentSizeCategory, excluding: removed)
             self.applyDataSource(
                 result,
                 insertContentHeight: insertContentHeight,
@@ -141,7 +155,7 @@ extension TimelineFeedView {
                 removed: removed,
                 gapSplice: gapSplice,
             )
-            self.didRender(usingWidth: width)
+            self.didRender(usingWidth: width, contentSizeCategory: contentSizeCategory)
             applied = true
         }
         DispatchQueue.main.asyncAndWait(execute: item)
@@ -149,17 +163,23 @@ extension TimelineFeedView {
         return applied
     }
 
-    private func reloadWithRenderOnly(source: PatchResult, usingWidth width: CGFloat, copyingContexts: Bool) {
-        let source = Self.preparedResult(source, copyingContexts: copyingContexts)
+    private func reloadWithRenderOnly(
+        source: PatchResult, usingWidth width: CGFloat, contentSizeCategory: UIContentSizeCategory, capturesRevision: Bool,
+    ) {
+        let source = Self.preparedResult(source)
         print("[*] timeline table view calling reload with render only")
         let render = DispatchWorkItem {
-            NoteCell.Context.renderLayouts(for: source.context, width: width, capturingTimelineRevision: copyingContexts)
+            NoteCell.Context.renderLayouts(
+                for: source.context, width: width, contentSizeCategory: contentSizeCategory,
+                capturingTimelineRevision: capturesRevision,
+            )
         }
         renderQueue.asyncAndWait(execute: render)
         let item = DispatchWorkItem {
-            guard self.canApplyPagerUpdate(), self.bounds.width == width else { return }
+            guard self.canApplyRender(width: width, contentSizeCategory: contentSizeCategory) else { return }
+            self.prepareViewportForFontChange(to: contentSizeCategory)
             self.refreshDisplay(source)
-            self.didRender(usingWidth: width)
+            self.didRender(usingWidth: width, contentSizeCategory: contentSizeCategory)
         }
         DispatchQueue.main.asyncAndWait(execute: item)
     }

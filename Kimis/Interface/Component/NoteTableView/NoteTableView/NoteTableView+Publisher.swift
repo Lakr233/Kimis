@@ -23,12 +23,18 @@ extension NoteTableView {
         .receive(on: DispatchQueue.main)
         .sink { [weak self] value in
             guard let self, option.useBuiltinRender else { return }
+            let width = bounds.width
+            guard width > 0 else { return }
+            let contentSizeCategory = traitCollection.preferredContentSizeCategory
+            let target = value.0.map { $0.copyForLayout() }
             let ticket = UUID()
             renderTicket = ticket
+            footerProgressWorkingJobs += 1
             renderQueue.async {
                 self.requestRenderUpdateReload(
-                    target: value.0,
-                    width: value.1,
+                    target: target,
+                    width: width,
+                    contentSizeCategory: contentSizeCategory,
                     ticket: ticket,
                 )
             }

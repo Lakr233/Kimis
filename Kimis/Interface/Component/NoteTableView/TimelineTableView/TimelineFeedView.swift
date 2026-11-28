@@ -44,6 +44,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     private let viewportOwner = UUID()
     private var pendingViewport: TimelineSource.Viewport?
     private var renderedWidth: CGFloat = 0
+    private var renderedContentSizeCategory: UIContentSizeCategory?
     private var isFetchProgressVisible = false
     @Published private(set) var defersPagerUpdates = false
     private var needsRenderAfterPaging = false
@@ -139,6 +140,27 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         if layoutWidth != bounds.width { layoutWidth = bounds.width }
         refreshImageVisibility()
         scheduleGapCheck()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            refreshCaller.send(true)
+        }
+    }
+
+    func canApplyRender(width: CGFloat, contentSizeCategory: UIContentSizeCategory) -> Bool {
+        guard canApplyPagerUpdate(), bounds.width == width,
+              traitCollection.preferredContentSizeCategory == contentSizeCategory else { return false }
+        // Don't fight the reader's scrolling when new typography changes row heights.
+        return renderedContentSizeCategory == nil || renderedContentSizeCategory == contentSizeCategory
+            || canApplyPrepend(includingLegacy: true)
+    }
+
+    func prepareViewportForFontChange(to category: UIContentSizeCategory, excluding removed: Set<UUID> = []) {
+        if let renderedContentSizeCategory, renderedContentSizeCategory != category, pendingViewport == nil {
+            pendingViewport = viewportSnapshot(excluding: removed)
+        }
     }
 
     func setRowImagesAllowed(_ allowed: Bool) {
@@ -457,30 +479,18 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
 
     func refreshDisplay(_ result: PatchResult) {
         if let legacyTable, patchResult == result {
+            legacyTable.context = [separator] + result.context
             legacyTable.updateAndReconfigureVisibleCells()
+            patchResult = result
         } else {
-            let previousViewport = shouldRestoreAfterListApply ? viewportSnapshot() : nil
+            let previousViewport = shouldRestoreAfterListApply && pendingViewport == nil ? viewportSnapshot() : nil
             display(result, replacing: true)
             if let previousViewport { restoreViewport(previousViewport) }
         }
     }
 
-    nonisolated static func preparedResult(_ result: PatchResult, copyingContexts: Bool) -> PatchResult {
-        // The list retains committed contexts for virtualization. Lay out a new
-        // set on the worker so a skipped/late patch cannot mutate mounted rows.
-        guard copyingContexts else { return result }
-        return .init(order: result.order, context: result.context.map { item in
-            let copy = NoteCell.Context(kind: item.kind, noteId: item.noteId, connectors: item.connectors)
-            copy.source = item.source
-            copy.timelineID = item.timelineID
-            copy.timelineGap = item.timelineGap
-            copy.countsTowardTimelineUnread = item.countsTowardTimelineUnread
-            copy.disablePaddingAfter = item.disablePaddingAfter
-            copy.disableRenoteOptomization = item.disableRenoteOptomization
-            copy.disableOperationStrip = item.disableOperationStrip
-            copy.disablePreviewReason = item.disablePreviewReason
-            return copy
-        })
+    nonisolated static func preparedResult(_ result: PatchResult) -> PatchResult {
+        .init(order: result.order, context: result.context.map { $0.copyForLayout() })
     }
 
     func display(_ result: PatchResult, replacing: Bool) {
@@ -514,8 +524,9 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         }
     }
 
-    func didRender(usingWidth width: CGFloat) {
+    func didRender(usingWidth width: CGFloat, contentSizeCategory: UIContentSizeCategory) {
         renderedWidth = width
+        renderedContentSizeCategory = contentSizeCategory
         restorePendingViewport()
         if isActive { rememberViewport() }
         scheduleGapCheck()
@@ -523,6 +534,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
 
     private func restorePendingViewport() {
         guard let viewport = pendingViewport, renderedWidth > 0, renderedWidth == bounds.width,
+              renderedContentSizeCategory == traitCollection.preferredContentSizeCategory,
               !patchResult.context.isEmpty else { return }
         pendingViewport = nil
         restoreViewport(viewport)

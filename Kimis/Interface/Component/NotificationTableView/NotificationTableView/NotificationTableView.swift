@@ -19,6 +19,7 @@ class NotificationTableView: TableView {
     var renderTicket = UUID()
 
     var notifications: [NotificationCell.Context] = []
+    var renderedContentSizeCategory: UIContentSizeCategory?
     let progressIndicator = ProgressFooterView()
 
     var onSelect: ((_ notification: RemoteNotification) -> Void)?
@@ -69,8 +70,9 @@ class NotificationTableView: TableView {
     }
 
     func renderVisibleCellAndUpdate() {
+        guard bounds.width > 0 else { return }
         let visibleIndexPaths = indexPathsForVisibleRows ?? []
-        let contentSizeCategory = traitCollection.preferredContentSizeCategory
+        let contentSizeCategory = renderedContentSizeCategory ?? traitCollection.preferredContentSizeCategory
         for indexPath in visibleIndexPaths {
             let context = retainContext(atIndexPath: indexPath)
             context?.renderLayout(usingWidth: bounds.width, source: source, contentSizeCategory: contentSizeCategory)

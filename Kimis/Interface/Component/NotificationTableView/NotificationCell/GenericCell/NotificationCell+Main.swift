@@ -309,6 +309,7 @@ extension NotificationCell.MainCell.Snapshot {
             parser.source = source
             parser.options.fontSizeOffset = IH.preferredFontSizeOffset(usingWidth: width)
             parser.options.compactPreview = true
+            parser.options.contentSizeCategory = hint.contentSizeCategory
             parser.paragraphStyle.lineSpacing = IH.preferredParagraphStyleLineSpacing
             parser.paragraphStyle.paragraphSpacing = 2
             return parser

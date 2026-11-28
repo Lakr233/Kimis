@@ -321,6 +321,7 @@ extension NoteView.Snapshot {
 
         textParser.options.fontSizeOffset += 2
 
+        textParser.options.contentSizeCategory = context.contentSizeCategory
         let markdown: (body: NoteMarkdownBody, height: CGFloat)? = if note.contentWarning == nil,
            note.mentions.isEmpty, note.tags.isEmpty, !note.attachments.contains(where: \.isSensitive),
            textParser.source?.users.retain(note.userId) != nil
@@ -338,6 +339,7 @@ extension NoteView.Snapshot {
         let mainText = markdown == nil
             ? textParser.compileNoteBody(withNote: note, inlineImageWidth: width)
             : NSMutableAttributedString()
+        textParser.options.contentSizeCategory = nil
         let bodyHeight = markdown?.height ?? (mainText.length > 0
             ? mainText.measureHeight(usingWidth: width)
             : -verticalSpacing)

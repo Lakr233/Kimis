@@ -44,6 +44,7 @@ class TextParser {
     struct Options {
         var compactPreview: Bool = false
         var fontSizeOffset: CGFloat = 0
+        var contentSizeCategory: UIContentSizeCategory?
     }
 
     var options: Options = .init()
@@ -73,13 +74,21 @@ class TextParser {
     func getFont(size: CGFloat? = nil, weight: UIFont.Weight? = nil) -> UIFont {
         let size = size ?? self.size.base
         let weight = weight ?? self.weight.base
-        return UIFont.systemFont(ofSize: size + options.fontSizeOffset, weight: weight)
+        return scaled(.systemFont(ofSize: size + options.fontSizeOffset, weight: weight))
     }
 
     func getMonospacedFont(size: CGFloat? = nil, weight: UIFont.Weight? = nil) -> UIFont {
         let size = size ?? self.size.base
         let weight = weight ?? self.weight.base
-        return UIFont.monospacedSystemFont(ofSize: size + options.fontSizeOffset, weight: weight)
+        return scaled(.monospacedSystemFont(ofSize: size + options.fontSizeOffset, weight: weight))
+    }
+
+    private func scaled(_ font: UIFont) -> UIFont {
+        // Preserve the configured base (including width offsets) at the system default.
+        guard let category = options.contentSizeCategory, category != .large, category != .unspecified else { return font }
+        return UIFontMetrics(forTextStyle: .body).scaledFont(
+            for: font, compatibleWith: UITraitCollection(preferredContentSizeCategory: category),
+        )
     }
 }
 

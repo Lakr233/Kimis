@@ -16,9 +16,14 @@ private extension Array {
 }
 
 extension NoteCell.Context {
-    static func renderLayouts(for target: [NoteCell.Context], width: CGFloat, capturingTimelineRevision: Bool = false) {
+    static func renderLayouts(
+        for target: [NoteCell.Context],
+        width: CGFloat,
+        contentSizeCategory: UIContentSizeCategory,
+        capturingTimelineRevision: Bool = false,
+    ) {
         func renderRow(_ context: NoteCell.Context) {
-            context.renderLayout(usingWidth: width)
+            context.renderLayout(usingWidth: width, contentSizeCategory: contentSizeCategory)
             if capturingTimelineRevision {
                 context.timelineRevision = .init(snapshotHash: context.snapshot?.hashValue, connectors: context.connectors)
             }
@@ -46,28 +51,25 @@ extension NoteCell.Context {
 }
 
 extension NoteTableView {
-    func render(target: [NoteCell.Context], width: CGFloat, ticket: UUID? = nil) {
+    func requestRenderUpdateReload(
+        target: [NoteCell.Context], width: CGFloat, contentSizeCategory: UIContentSizeCategory, ticket: UUID,
+    ) {
         let renderBegin = Date()
-        footerProgressWorkingJobs += 1
-        defer { footerProgressWorkingJobs -= 1 }
-        NoteCell.Context.renderLayouts(for: target, width: width)
+        NoteCell.Context.renderLayouts(for: target, width: width, contentSizeCategory: contentSizeCategory)
         print(
             """
             [Render] initialized render request
-                \(ticket?.uuidString ?? "undefined session")
+                \(ticket.uuidString)
                 width: \(width)
                 items: \(target.count)
                 time: \(Int(abs(renderBegin.timeIntervalSinceNow) * 1000))ms
             """,
         )
-    }
-
-    func requestRenderUpdateReload(target: [NoteCell.Context], width: CGFloat, ticket: UUID) {
-        render(target: target, width: width, ticket: ticket)
-
         withMainActor {
-            self.requestReload(toTarget: target)
-            self.renderTicket = .init()
+            self.footerProgressWorkingJobs -= 1
+            guard self.renderTicket == ticket, self.bounds.width == width,
+                  self.traitCollection.preferredContentSizeCategory == contentSizeCategory else { return }
+            self.requestReload(toTarget: target, contentSizeCategory: contentSizeCategory)
         }
     }
 }

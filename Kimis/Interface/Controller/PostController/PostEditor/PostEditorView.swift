@@ -82,7 +82,6 @@ class PostEditorView: UIView, UITextViewDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        mainTextEditor.font = textParser.getFont()
         updateViewFrame()
     }
 
@@ -106,19 +105,29 @@ class PostEditorView: UIView, UITextViewDelegate {
         var heightAnchor: CGFloat = 0
         let width = bounds.width
 
-        assert(mainTextEditor.font != nil)
-        let textHeight = max(
-            NSMutableAttributedString(string: "AA55", attributes: [
-                .font: mainTextEditor.font ?? .systemFont(ofSize: 0),
-            ]).measureHeight(usingWidth: .infinity),
-            mainTextEditor.attributedText.measureHeight(usingWidth: width),
-        )
+        guard width > 0, width.isFinite else { return }
+        let font = textParser.getFont()
+        if placeholder.font != font { placeholder.font = font }
+        if mainTextEditor.markedTextRange == nil, mainTextEditor.font != font {
+            mainTextEditor.executeFocusedUpdate { $0.font = font }
+            if mainTextEditor.isFirstResponder {
+                withMainActor(delay: 0.1) { [weak self] in
+                    guard let self, mainTextEditor.isFirstResponder else { return }
+                    keepSelecionInFocus(mainTextEditor)
+                }
+            }
+        }
+        let placeholderLines = textParser.options.contentSizeCategory?.isAccessibilityCategory == true ? 0 : 1
+        placeholder.textContainer.maximumNumberOfLines = placeholderLines
+        let holderHeight = placeholder.attributedText.measureHeight(usingWidth: width, lineLimit: placeholderLines)
+        let isEmpty = mainTextEditor.attributedText.length == 0
+        // Size the live TextKit editor so intentional blank lines and the caret's
+        // trailing line count too. Detached display-text measurement trims them.
+        let fitting = mainTextEditor.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let textHeight = max(ceil(font.lineHeight), ceil(fitting), isEmpty ? holderHeight : 0)
         mainTextEditor.frame = CGRect(
             x: 0, y: heightAnchor,
             width: width, height: textHeight,
-        )
-        let holderHeight = placeholder.attributedText.measureHeight(
-            usingWidth: width, lineLimit: 1,
         )
         placeholder.frame = CGRect(
             x: 0,
@@ -126,7 +135,7 @@ class PostEditorView: UIView, UITextViewDelegate {
             width: width,
             height: holderHeight,
         )
-        placeholder.isHidden = mainTextEditor.attributedText.length > 0
+        placeholder.isHidden = !isEmpty
         heightAnchor = mainTextEditor.frame.maxY
 
         pollEditor.frame = CGRect(
@@ -155,7 +164,7 @@ class PostEditorView: UIView, UITextViewDelegate {
             heightAnchor = attachmentsEditor.frame.maxY
         }
 
-        editorHeight = heightAnchor
+        if editorHeight != heightAnchor { editorHeight = heightAnchor }
     }
 
     func activateFocus() {
@@ -222,6 +231,7 @@ class PostEditorView: UIView, UITextViewDelegate {
     }
 
     func updateEditorHints() {
+        guard mainTextEditor.markedTextRange == nil else { return }
         mainTextEditor.executeFocusedUpdate { textView in
             defer { withMainActor(delay: 0.1) {
                 self.keepSelecionInFocus(self.mainTextEditor)

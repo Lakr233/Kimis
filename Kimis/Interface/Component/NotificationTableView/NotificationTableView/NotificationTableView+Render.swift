@@ -20,7 +20,7 @@ extension NotificationTableView {
         }
         build.forEach { $0.renderLayout(usingWidth: width, source: source, contentSizeCategory: contentSizeCategory) }
         withMainActor {
-            self.requestReload(toTarget: build, ticket: ticket)
+            self.requestReload(toTarget: build, width: width, contentSizeCategory: contentSizeCategory, ticket: ticket)
         }
     }
 

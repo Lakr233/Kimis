@@ -8,6 +8,7 @@
 import Combine
 import Foundation
 import Source
+import UIKit
 
 extension NoteCell {
     class Context: Identifiable, Hashable, Equatable {
@@ -43,6 +44,21 @@ extension NoteCell {
 
         var timelineRevision: TimelineRevision?
         var cellHeight: CGFloat = 0
+        var contentSizeCategory: UIContentSizeCategory = .large
+
+        // Never edit a mounted snapshot on a render worker. These are the inputs only.
+        func copyForLayout() -> Context {
+            let copy = Context(kind: kind, noteId: noteId, connectors: connectors)
+            copy.source = source
+            copy.timelineID = timelineID
+            copy.timelineGap = timelineGap
+            copy.countsTowardTimelineUnread = countsTowardTimelineUnread
+            copy.disablePaddingAfter = disablePaddingAfter
+            copy.disableRenoteOptomization = disableRenoteOptomization
+            copy.disableOperationStrip = disableOperationStrip
+            copy.disablePreviewReason = disablePreviewReason
+            return copy
+        }
 
         var snapshot: (any AnySnapshot)?
 

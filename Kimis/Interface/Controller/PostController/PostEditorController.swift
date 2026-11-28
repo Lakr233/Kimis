@@ -189,6 +189,13 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
         )
     }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            viewIfLoaded?.setNeedsLayout()
+        }
+    }
+
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
         updateFrames()
@@ -219,6 +226,7 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
         if bounds.width <= 0 { return }
 
         textParser.options.fontSizeOffset = IH.preferredFontSizeOffset(usingWidth: bounds.width)
+        textParser.options.contentSizeCategory = traitCollection.preferredContentSizeCategory
         let toolbarHeight = PostEditorToolbarView.preferredHeight
             + safeAreaInsets.bottom
         toolbar.frame = CGRect(x: bounds.minX, y: bounds.height - toolbarHeight, width: bounds.width, height: toolbarHeight)
@@ -271,6 +279,8 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
             width: contentWidth,
             height: editor.editorHeight,
         )
+        editor.updateViewFrame()
+        editor.frame.size.height = editor.editorHeight
         heightAnchor = editor.frame.maxY + spacing
 
         if let renoteId {
