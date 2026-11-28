@@ -62,11 +62,12 @@ extension TimelineFeedView {
         var insertContentHeight = false
         var resetToTop = false
         let spliceID: UUID? = if case let .splice(id) = patch.kind { id } else { nil }
-        let preserveViewport = spliceID != nil || (patch.kind == .insert && patch.rows.contains {
+        let removed: Set<UUID> = if case let .remove(ids) = patch.kind { ids } else { [] }
+        let preserveViewport = !removed.isEmpty || spliceID != nil || (patch.kind == .insert && patch.rows.contains {
             if case .gap = $0 { return true }
             return false
         })
-        if patch.kind == .insert || spliceID != nil {
+        if patch.kind == .insert || preserveViewport {
             var canApply = false
             DispatchQueue.main.asyncAndWait(execute: DispatchWorkItem {
                 canApply = self.canApplyPrepend(includingLegacy: preserveViewport)
@@ -82,6 +83,15 @@ extension TimelineFeedView {
                 context: ctx,
             )
             resetToTop = true
+        case .remove:
+            let context = patchContainer.context.filter { item in
+                switch item.timelineID {
+                case let .note(row): return row.nodePresentationID.map { !removed.contains($0) } ?? true
+                case let .separator(id): return !removed.contains(id)
+                default: return true
+                }
+            }
+            patchContainer = .init(order: patch.order, context: context)
         case .insert:
             patchContainer = .init(
                 order: patch.order,
@@ -113,7 +123,7 @@ extension TimelineFeedView {
         var applied = false
         let item = DispatchWorkItem {
             guard self.canApplyPagerUpdate(), self.bounds.width == width else { return }
-            if insertContentHeight || spliceID != nil {
+            if insertContentHeight || preserveViewport {
                 guard self.canApplyPrepend(includingLegacy: preserveViewport) else { return }
             }
             self.applyDataSource(
@@ -121,6 +131,7 @@ extension TimelineFeedView {
                 insertContentHeight: insertContentHeight,
                 resetToTop: resetToTop,
                 preserveViewport: preserveViewport,
+                removed: removed,
             )
             self.didRender(usingWidth: width)
             applied = true
@@ -150,6 +161,7 @@ extension TimelineFeedView {
         insertContentHeight: Bool = false,
         resetToTop: Bool = false,
         preserveViewport: Bool = false,
+        removed: Set<UUID> = [],
     ) {
         print("[*] timeline table view calling reload with source order at \(targetResult.order) insert \(insertContentHeight)")
         assert(Thread.isMainThread)
@@ -159,7 +171,7 @@ extension TimelineFeedView {
         let previousHeight = scrollView.contentSize.height
 
         let retainedViewport = preserveViewport || (resetToTop && !isActive) || (shouldRestoreAfterListApply && !resetToTop)
-            ? viewportSnapshot() : nil
+            ? viewportSnapshot(excluding: removed) : nil
         var focus = previousOffset
 
         display(targetResult, replacing: resetToTop)
@@ -192,6 +204,10 @@ extension TimelineFeedView {
         } else if resetToTop || focus != previousOffset {
             print("[*] timeline table view move content offset \(previousOffset.y) -> \(focus.y)")
             scrollView.setContentOffset(focus, animated: false)
+        }
+        if !removed.isEmpty {
+            if targetResult.context.isEmpty { guider?.setCountMax(0) }
+            else { updateGuiderCount() }
         }
     }
 

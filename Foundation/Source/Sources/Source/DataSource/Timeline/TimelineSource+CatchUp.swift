@@ -43,9 +43,20 @@ extension TimelineSource {
         static let requestBudget = 4 // The initial latest page counts, not just continuations.
 
         struct Result {
-            enum Stop: Equatable { case connected, budget, repeated, stalled, empty, failed, cancelled }
+            enum Stop: Equatable { case connected, budget, repeated, stalled, crossed, empty, failed, cancelled }
             let ids: [NoteID]
             let stop: Stop
+
+            var gapState: Gap.State? {
+                switch stop {
+                case .connected: nil
+                case .budget: .ready
+                case .failed, .cancelled: .retry
+                // A successful response we cannot safely advance past must not
+                // keep offering the same cursor. Leave the old segment intact.
+                case .crossed, .empty, .repeated, .stalled: .unavailable
+                }
+            }
         }
 
         /// Misskey's untilId query walks strictly descending top-level IDs. Validate each
@@ -82,7 +93,7 @@ extension TimelineSource {
                 ids.append(contentsOf: pageIDs.prefix { id in lowerBound.map { id > $0 } ?? true })
                 if pageIDs.contains(where: olderIDs.contains) { return .init(ids: ids, stop: .connected) }
                 // Unknown IDs on the other side are not proof, nor safe cursors.
-                if let previous, let lowerBound, previous <= lowerBound { return .init(ids: ids, stop: .stalled) }
+                if let previous, let lowerBound, previous < lowerBound { return .init(ids: ids, stop: .crossed) }
                 if olderSegment.isEmpty { return .init(ids: ids, stop: .connected) } // Cold load or older paging.
                 cursor = ids.last
             }

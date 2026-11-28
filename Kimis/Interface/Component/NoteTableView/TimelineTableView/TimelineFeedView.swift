@@ -250,6 +250,17 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         }
     }
 
+    func loadOlderFromEmptyFeed() {
+        guard isActive, window != nil, !defersPagerUpdates, !pullToRefresh.isRefreshing,
+              !timeline.updating, patchResult.context.isEmpty else { return }
+        let order = patchResult.order
+        timeline.requestOlderPageFromEmptyFeed(throughPatch: order) { [weak self] in
+            guard let self else { return false }
+            return isActive && window != nil && !defersPagerUpdates && !pullToRefresh.isRefreshing
+                && patchResult.order == order && patchResult.context.isEmpty
+        }
+    }
+
     @objc private func refreshControlValueChanged() {
         let timeline = timeline
         withMainActor(delay: 1) { [weak self] in
@@ -260,19 +271,27 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         }
     }
 
-    func viewportSnapshot() -> TimelineSource.Viewport? {
+    func viewportSnapshot(excluding removed: Set<UUID> = []) -> TimelineSource.Viewport? {
         guard !patchResult.context.isEmpty, bounds.width > 0 else { return nil }
         let visibleTop = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
         let rows = context
         let visible = visibleRows
+        func isSurvivingNote(_ index: Int) -> Bool {
+            guard let item = rows[safe: index], item.noteId != nil else { return false }
+            guard case let .note(anchor) = item.timelineID, let id = anchor.nodePresentationID else { return true }
+            return !removed.contains(id)
+        }
         let visibleNote = visible.first { index in
-            rows[safe: index]?.noteId != nil && (!usesList || rowRect(at: index).maxY > visibleTop)
+            isSurvivingNote(index) && (!usesList || rowRect(at: index).maxY > visibleTop)
         }
         // When a gap is the only visible row, pin to its older neighbor instead
         // of an absolute offset that would point into the incoming page.
-        let row = visibleNote ?? visible.first(where: { rows[safe: $0]?.timelineGap != nil }).flatMap { gap in
-            rows.indices.dropFirst(gap + 1).first { rows[$0].noteId != nil }
-                ?? rows.indices.prefix(gap).last { rows[$0].noteId != nil }
+        let fallback = visible.first { index in
+            rows[safe: index]?.timelineGap != nil || (!removed.isEmpty && rows[safe: index]?.noteId != nil)
+        }
+        let row = visibleNote ?? fallback.flatMap { index in
+            rows.indices.dropFirst(index + 1).first(where: isSurvivingNote)
+                ?? rows.indices.prefix(index).last(where: isSurvivingNote)
         }
         let anchor = row.flatMap { index -> TimelineSource.Viewport.Row? in
             guard index > 0, let item = rows[safe: index], let noteId = item.noteId else { return nil }

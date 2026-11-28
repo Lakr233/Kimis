@@ -307,13 +307,14 @@ final class TimelineGapPresenter: NoteRowPresenter {
         case .ready: L10n.text("Load More")
         case .loading: L10n.text("Loading timeline")
         case .retry: L10n.text("Retry")
+        case .unavailable: L10n.text("More posts unavailable")
         }
         config.showsActivityIndicator = loading
         config.imagePadding = 8
         button.configuration = config
-        button.accessibilityLabel = L10n.text("Load More Timeline Posts")
-        button.accessibilityValue = gap.state == .ready ? nil : config.title
-        button.isEnabled = !loading
+        button.accessibilityLabel = gap.state == .unavailable ? config.title : L10n.text("Load More Timeline Posts")
+        button.accessibilityValue = gap.state == .loading || gap.state == .retry ? config.title : nil
+        button.isEnabled = gap.state == .ready || gap.state == .retry
         action = { [load = data.loadTimelineGap] in load?(gap.id) }
     }
 

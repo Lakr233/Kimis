@@ -31,9 +31,46 @@ final class TimelineCatchUpTests: XCTestCase {
 
     func testCrossingOlderBoundWithoutOverlapNeverMovesCursorPastIt() {
         let result = walk(from: "100", toward: ["090", "087"], pages: [["095", "089", "088"]])
-        XCTAssertEqual(result.outcome.stop, .stalled)
+        XCTAssertEqual(result.outcome.stop, .crossed)
         XCTAssertEqual(result.outcome.ids, ["095"])
         XCTAssertEqual(result.requests, ["100"])
+    }
+
+    func testDeletedBoundaryMakesGapUnavailableWithoutMergingOrRetryingCursor() throws {
+        let id = UUID()
+        var coverage = Coverage(cachedIDs: ["090", "087"])
+        coverage.prepend(["100"], gapID: id)
+        // The first response passes the deleted 090 without returning any cached ID.
+        let result = walk(from: coverage.segments[0].last, toward: coverage.segments[1], pages: [["089", "088"]])
+        XCTAssertEqual(result.requests, ["100"])
+        XCTAssertEqual(result.outcome.stop, .crossed)
+        let state = try XCTUnwrap(result.outcome.gapState)
+        XCTAssertEqual(state, .unavailable)
+        XCTAssertFalse(state.canRequest)
+        coverage.fill(at: 0, with: result.outcome.ids, connected: result.outcome.stop == .connected)
+        XCTAssertEqual(coverage.segments, [["100"], ["090", "087"]])
+        XCTAssertEqual(coverage.gapIDs, [id])
+    }
+
+    func testSamePageOverlapStillClosesGapWhenBoundaryWasDeleted() {
+        let result = walk(from: "100", toward: ["090", "087"], pages: [["095", "089", "087"]])
+        XCTAssertEqual(result.outcome.stop, .connected)
+        XCTAssertNil(result.outcome.gapState)
+        XCTAssertEqual(result.outcome.ids, ["095"])
+    }
+
+    func testRemovalPatchPreservesSurvivingNodeAndGapIdentity() {
+        let removed = NoteNode(main: "060", incompleteHeader: nil, replies: [])
+        let survivor = NoteNode(main: "020", incompleteHeader: nil, replies: [])
+        let gap = TimelineSource.Gap(id: UUID(), state: .unavailable)
+        let patch = TimelineSource.Patch(kind: .remove(presentationIDs: [removed.presentationID]), order: 2, rows: [])
+        let rows = patch.applying(to: [.note(removed), .gap(gap), .note(survivor)])
+        XCTAssertEqual(rows.count, 2)
+        guard case let .gap(remainingGap) = rows.first, case let .note(remainingNote) = rows.last else {
+            return XCTFail("Unexpected removal result")
+        }
+        XCTAssertEqual(remainingGap, gap)
+        XCTAssertTrue(remainingNote === survivor)
     }
 
     func testTransportFailureAndEmptyPagePreserveProgressWithoutClosingGap() {

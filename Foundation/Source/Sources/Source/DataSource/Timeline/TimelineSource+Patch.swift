@@ -2,7 +2,11 @@ import Foundation
 
 public extension TimelineSource {
     struct Gap: Equatable, Identifiable {
-        public enum State: Equatable { case ready, loading, retry }
+        public enum State: Equatable {
+            case ready, loading, retry, unavailable
+
+            var canRequest: Bool { self == .ready || self == .retry }
+        }
         public let id: UUID
         public let state: State
     }
@@ -17,6 +21,7 @@ public extension TimelineSource {
         case insert
         case append
         case replace
+        case remove(presentationIDs: Set<UUID>)
         case splice(gapID: UUID)
     }
 
@@ -30,6 +35,11 @@ public extension TimelineSource {
             case .append: return original + rows
             case .insert: return rows + original
             case .replace: return rows
+            case let .remove(ids):
+                return original.filter {
+                    if case let .note(node) = $0 { return !ids.contains(node.presentationID) }
+                    return true
+                }
             case let .splice(id):
                 guard let index = original.firstIndex(where: {
                     if case let .gap(gap) = $0 { return gap.id == id }

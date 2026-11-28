@@ -1474,6 +1474,23 @@
         }
       }
     },
+    "Load Older Posts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加载更早的帖子"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前のノートを読み込む"
+          }
+        }
+      }
+    },
     "Loading timeline" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1631,6 +1648,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Misskeyは、オープンソースの分散型ソーシャルメディアプラットフォームです。"
+          }
+        }
+      }
+    },
+    "More posts unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载更多帖子"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これ以上ノートを読み込めません"
           }
         }
       }

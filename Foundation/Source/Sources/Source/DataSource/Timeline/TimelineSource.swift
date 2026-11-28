@@ -169,14 +169,12 @@ public class TimelineSource: ObservableObject {
     func deleteNote(noteId: String) {
         print("[*] begin delete operation \(noteId)")
         beginTransaction { order in
-            let currentDataSource = self.dataSource
-            let remainingRows = currentDataSource.rows.filter {
-                if case let .note(node) = $0 { return !node.representedNotes().contains(noteId) }
-                return true
-            }
+            let removed = Set(self.dataSource.nodes.compactMap { node in
+                node.representedNotes().contains(noteId) ? node.presentationID : nil
+            })
             if self.requestIR.contains(noteId) { self.requestIR.remove(noteId) }
-            guard remainingRows.count != currentDataSource.rows.count else { return }
-            self.patches.append(.init(kind: .replace, order: order, rows: remainingRows))
+            guard !removed.isEmpty else { return }
+            self.patches.append(.init(kind: .remove(presentationIDs: removed), order: order, rows: []))
         }
     }
 }

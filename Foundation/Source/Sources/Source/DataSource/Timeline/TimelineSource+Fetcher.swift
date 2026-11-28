@@ -10,6 +10,17 @@ public extension TimelineSource {
         enqueueUpdate(direction: .older, intent: .explicit, throughPatch: throughPatch, shouldStart: whileActive)
     }
 
+    /// The empty feed cannot generate a tail-scroll hint. Offer one page per tap.
+    func requestOlderPageFromEmptyFeed(throughPatch: Int, whileActive: @escaping @MainActor () -> Bool) {
+        enqueueUpdate(direction: .older, intent: .explicit, throughPatch: throughPatch, userInitiated: true, shouldStart: whileActive)
+    }
+
+    func canLoadOlderFromEmptyFeed(throughPatch: Int) -> Bool {
+        transactionQueue.sync {
+            dataSource.rows.isEmpty && tailCursor(throughPatch: throughPatch, userInitiated: true) != nil
+        }
+    }
+
     func requestInitialUpdateIfNeeded() {
         enqueueUpdate(direction: .newer, intent: .initial)
     }
@@ -37,11 +48,12 @@ public extension TimelineSource {
         direction: FetchDirection,
         intent: UpdateIntent,
         throughPatch: Int? = nil,
+        userInitiated: Bool = false,
         shouldStart: (@MainActor () -> Bool)? = nil,
     ) {
         guard !Thread.isMainThread else {
             DispatchQueue.global().async {
-                self.enqueueUpdate(direction: direction, intent: intent, throughPatch: throughPatch, shouldStart: shouldStart)
+                self.enqueueUpdate(direction: direction, intent: intent, throughPatch: throughPatch, userInitiated: userInitiated, shouldStart: shouldStart)
             }
             return
         }
@@ -66,7 +78,7 @@ public extension TimelineSource {
         }
         if direction == .newer { hasRequestedInitialUpdate = true }
         fetcherQueue.addOperation(Fetcher(
-            timelineSource: self, direction: direction, throughPatch: throughPatch, shouldStart: shouldStart,
+            timelineSource: self, direction: direction, throughPatch: throughPatch, userInitiated: userInitiated, shouldStart: shouldStart,
         ))
     }
 }
@@ -77,6 +89,7 @@ extension TimelineSource {
         let direction: FetchDirection
         let gapID: UUID?
         private let throughPatch: Int?
+        private let userInitiated: Bool
         private let shouldStart: (@MainActor () -> Bool)?
 
         init(
@@ -84,12 +97,14 @@ extension TimelineSource {
             direction: FetchDirection,
             gapID: UUID? = nil,
             throughPatch: Int? = nil,
+            userInitiated: Bool = false,
             shouldStart: (@MainActor () -> Bool)? = nil,
         ) {
             self.timelineSource = timelineSource
             self.direction = direction
             self.gapID = gapID
             self.throughPatch = throughPatch
+            self.userInitiated = userInitiated
             self.shouldStart = shouldStart
             super.init()
         }
@@ -97,18 +112,10 @@ extension TimelineSource {
         override func main() {
             guard !isCancelled, let timeline = timelineSource, let ctx = timeline.ctx,
                   ctx.availableTimelineEndpoints.contains(timeline.endpoint) else { return }
-            let (coverage, snapshot, lineage, canPageTail) = timeline.transactionQueue.sync {
-                let coverage = timeline.coverage
-                let snapshot = timeline.dataSource
-                let lineage = timeline.patches.last(where: { $0.kind == .replace })?.order ?? Int.min
-                var canPageTail = false
-                if gapID == nil, direction == .older, let cursor = coverage.segments.last?.last,
-                   throughPatch == nil || throughPatch == snapshot.orderEqualAndBefore {
-                    canPageTail = timeline.olderPaging.canRequest(
-                        cursor: cursor, lineage: lineage, now: ProcessInfo.processInfo.systemUptime,
-                    )
-                }
-                return (coverage, snapshot, lineage, canPageTail)
+            let (coverage, snapshot, lineage, tailCursor) = timeline.transactionQueue.sync {
+                (timeline.coverage, timeline.dataSource, timeline.tailLineage,
+                 direction == .older && gapID == nil
+                     ? timeline.tailCursor(throughPatch: throughPatch, userInitiated: userInitiated) : nil)
             }
             let represented = Set(snapshot.rows.flatMap { row -> [NoteID] in
                 if case let .note(node) = row { return node.representedNotes() }
@@ -116,70 +123,85 @@ extension TimelineSource {
             })
 
             if let gapID {
-                guard let index = coverage.gapIDs.firstIndex(of: gapID) else { return }
+                guard let index = coverage.gapIDs.firstIndex(of: gapID), snapshot.rows.contains(where: {
+                    if case let .gap(gap) = $0 { return gap.id == gapID && gap.state.canRequest }
+                    return false
+                }) else { return }
                 fillGap(gapID, at: index, coverage: coverage, represented: represented, timeline: timeline, ctx: ctx)
                 return
             }
 
             if direction == .older {
-                guard canPageTail else { return }
+                guard let tailCursor else { return }
                 // The reader can switch feeds before a disposable scroll hint starts.
                 if let shouldStart, !DispatchQueue.main.sync(execute: { shouldStart() }) { return }
                 guard !isCancelled else { return }
-            }
-
-            timeline.updating = true
-            defer { timeline.updating = false }
-            if direction == .newer { timeline.publishLatestFetchState(.loading) }
-            let outcome = update(coverage: coverage, represented: represented, timeline: timeline, ctx: ctx)
-            guard !isCancelled else { return }
-            if direction == .newer {
-                timeline.publishLatestFetchState(outcome)
-            } else if let tail = coverage.segments.last?.last {
-                timeline.recordOlderPage(outcome, cursor: tail, lineage: lineage)
+                timeline.updating = true
+                defer { timeline.updating = false }
+                let outcome = pageTail(from: tailCursor, lineage: lineage, represented: represented, timeline: timeline, ctx: ctx)
+                if snapshot.rows.isEmpty, !isCancelled { timeline.publishLatestFetchState(outcome) }
+            } else {
+                timeline.updating = true
+                defer { timeline.updating = false }
+                timeline.publishLatestFetchState(.loading)
+                let outcome = refresh(toward: coverage.segments.first ?? [], represented: represented, timeline: timeline, ctx: ctx)
+                if !isCancelled { timeline.publishLatestFetchState(outcome) }
             }
         }
 
-        private func update(coverage: Coverage, represented: Set<NoteID>, timeline: TimelineSource, ctx: Source) -> LatestFetchState {
-            let isNewer = direction == .newer
-            let top = coverage.segments.first ?? []
-            let tail = coverage.segments.last?.last
-            let outcome = CatchUp.run(
-                untilId: isNewer ? nil : tail,
-                toward: isNewer ? top : [],
-                budget: isNewer ? CatchUp.requestBudget : 1,
-                isCancelled: { self.isCancelled },
-            ) { cursor in
-                ctx.req.requestTimelinePage(endpoint: timeline.endpoint.rawValue, untilId: cursor, reportErrors: !isNewer || cursor == nil)
+        private func pageTail(from cursor: NoteID, lineage: Int, represented: Set<NoteID>, timeline: TimelineSource, ctx: Source) -> LatestFetchState {
+            let page = OlderPaging.scan(from: cursor, userInitiated: userInitiated, isCancelled: { self.isCancelled }) { cursor in
+                ctx.req.requestTimelinePage(endpoint: timeline.endpoint.rawValue, untilId: cursor, reportErrors: true)
+            } resolve: { ids in
+                let candidates = ids.filter { !represented.contains($0) }
+                self.requestExtraNoteInfo(with: candidates, ctx: ctx)
+                return self.resolve(candidates, timeline: timeline, ctx: ctx)
+            }
+            guard !isCancelled else { return .failed }
+            var patchOrder: Int?
+            timeline.beginTransaction { order in
+                guard !self.isCancelled else { return }
+                timeline.olderPaging.record(page.outcome, cursor: cursor, lineage: lineage, now: ProcessInfo.processInfo.systemUptime)
+                if !page.ids.isEmpty {
+                    timeline.coverage.append(page.ids)
+                    timeline.saveContiguousCache()
+                }
+                guard !page.items.isEmpty else { return }
+                timeline.patches.append(.init(kind: .append, order: order, rows: page.items))
+                patchOrder = order
+            }
+            if let patchOrder { return .content(throughPatch: patchOrder) }
+            return page.outcome == .failed ? .failed : .noVisibleNotes
+        }
+
+        private func refresh(toward top: [NoteID], represented: Set<NoteID>, timeline: TimelineSource, ctx: Source) -> LatestFetchState {
+            let outcome = CatchUp.run(toward: top, isCancelled: { self.isCancelled }) { cursor in
+                ctx.req.requestTimelinePage(endpoint: timeline.endpoint.rawValue, untilId: cursor, reportErrors: cursor == nil)
             }
             guard !isCancelled else { return .failed }
             guard !outcome.ids.isEmpty else {
                 switch outcome.stop {
                 case .empty: return .empty
                 case .connected: return .noVisibleNotes
-                case .repeated where !isNewer: return .noVisibleNotes
                 default: return .failed
                 }
             }
 
-            let ids = outcome.ids.filter { !represented.contains($0) }
-            // Normal tail paging still enriches missing thread context. Refresh and gap
-            // fills use embedded/local context only, so no hidden requests exceed the cap.
-            if !isNewer { requestExtraNoteInfo(with: ids, ctx: ctx) }
-            var rows = resolve(ids, timeline: timeline, ctx: ctx)
-            let newGap = isNewer && !top.isEmpty && outcome.stop != .connected ? UUID() : nil
-            if let newGap {
-                rows.append(.gap(.init(id: newGap, state: outcome.stop == .budget ? .ready : .retry)))
+            var rows = resolve(outcome.ids.filter { !represented.contains($0) }, timeline: timeline, ctx: ctx)
+            var newGap: UUID?
+            if !top.isEmpty, let state = outcome.gapState {
+                let id = UUID()
+                newGap = id
+                rows.append(.gap(.init(id: id, state: state)))
             }
 
             var patchOrder: Int?
             timeline.beginTransaction { order in
                 guard !self.isCancelled else { return }
-                if isNewer { timeline.coverage.prepend(outcome.ids, gapID: newGap) }
-                else { timeline.coverage.append(outcome.ids) }
+                timeline.coverage.prepend(outcome.ids, gapID: newGap)
                 timeline.saveContiguousCache()
                 guard !rows.isEmpty else { return }
-                timeline.patches.append(.init(kind: isNewer ? .insert : .append, order: order, rows: rows))
+                timeline.patches.append(.init(kind: .insert, order: order, rows: rows))
                 patchOrder = order
             }
             return patchOrder.map { .content(throughPatch: $0) } ?? .noVisibleNotes
@@ -199,8 +221,8 @@ extension TimelineSource {
             let connected = !isCancelled && outcome.stop == .connected
             let accepted = isCancelled ? [] : outcome.ids
             var rows = resolve(accepted.filter { !represented.contains($0) }, timeline: timeline, ctx: ctx)
-            if !connected {
-                rows.append(.gap(.init(id: id, state: outcome.stop == .budget ? .ready : .retry)))
+            if let state = isCancelled ? .retry : outcome.gapState {
+                rows.append(.gap(.init(id: id, state: state)))
             }
             timeline.beginTransaction { order in
                 timeline.coverage.fill(at: index, with: accepted, connected: connected)

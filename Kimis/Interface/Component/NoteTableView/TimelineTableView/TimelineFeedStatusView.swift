@@ -3,15 +3,17 @@ import SnapKit
 import Source
 import UIKit
 
-/// A passive overlay inside the feed viewport. The table still handles scrolling and pull to refresh.
+/// The empty feed overlay passes touches through except on the older-posts button.
 final class TimelineFeedStatusView: UIView {
     private let skeleton = TimelineLoadingSkeleton()
     private let message = UILabel()
+    private let older = UIButton(type: .system)
+    private weak var table: TimelineFeedView?
     private var subscription: AnyCancellable?
 
     init(table: TimelineFeedView) {
         super.init(frame: .zero)
-        isUserInteractionEnabled = false
+        self.table = table
         clipsToBounds = true
 
         addSubview(skeleton)
@@ -22,8 +24,20 @@ final class TimelineFeedStatusView: UIView {
         message.textColor = .secondaryLabel
         message.textAlignment = .center
         message.numberOfLines = 0
-        addSubview(message)
-        message.snp.makeConstraints { make in
+        var configuration = UIButton.Configuration.tinted()
+        configuration.title = L10n.text("Load Older Posts")
+        older.configuration = configuration
+        older.titleLabel?.adjustsFontForContentSizeCategory = true
+        older.accessibilityIdentifier = "TimelineLoadOlderPosts"
+        older.addTarget(self, action: #selector(loadOlder), for: .touchUpInside)
+        older.snp.makeConstraints { $0.height.greaterThanOrEqualTo(44).priority(999) }
+
+        let status = UIStackView(arrangedSubviews: [message, older])
+        status.axis = .vertical
+        status.alignment = .center
+        status.spacing = 12
+        addSubview(status)
+        status.snp.makeConstraints { make in
             make.center.equalToSuperview()
             make.leading.greaterThanOrEqualToSuperview().offset(16)
             make.trailing.lessThanOrEqualToSuperview().inset(16)
@@ -31,23 +45,33 @@ final class TimelineFeedStatusView: UIView {
 
         // Do not flash placeholders in front of cached rows while the first table snapshot is built.
         let hasInitialContent = !table.timeline.obtainDataSource().nodes.isEmpty
-        update(state: table.timeline.latestFetchState, rows: table.patchResult, hasInitialContent: hasInitialContent)
+        update(table: table, hasInitialContent: hasInitialContent)
         subscription = table.timeline.$latestFetchState
             .removeDuplicates()
-            .combineLatest(table.$patchResult.removeDuplicates(), table.$defersPagerUpdates)
+            .combineLatest(table.$patchResult.removeDuplicates(), table.$defersPagerUpdates, table.timeline.$updating.removeDuplicates())
             // Read the committed state after @Published's willSet, and keep the overlay stable during a swipe.
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak table] _ in
                 guard let table, !table.defersPagerUpdates else { return }
-                let rows = table.patchResult
-                self?.update(state: table.timeline.latestFetchState, rows: rows, hasInitialContent: hasInitialContent)
+                self?.update(table: table, hasInitialContent: hasInitialContent)
             }
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    private func update(state: TimelineSource.LatestFetchState, rows: TimelineFeedView.PatchResult, hasInitialContent: Bool) {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !isHidden, !older.isHidden, older.isEnabled else { return nil }
+        return older.hitTest(older.convert(point, from: self), with: event)
+    }
+
+    @objc private func loadOlder() {
+        table?.loadOlderFromEmptyFeed()
+    }
+
+    private func update(table: TimelineFeedView, hasInitialContent: Bool) {
+        let state = table.timeline.latestFetchState
+        let rows = table.patchResult
         let hasPendingContent: Bool
         if case let .content(throughPatch) = state {
             hasPendingContent = rows.order < throughPatch
@@ -66,6 +90,8 @@ final class TimelineFeedStatusView: UIView {
         case .failed: text = L10n.text("Could not load timeline")
         case .noVisibleNotes, .content: text = L10n.text("No visible posts")
         }
+        older.isHidden = text == nil || !table.timeline.canLoadOlderFromEmptyFeed(throughPatch: rows.order)
+        older.isEnabled = !table.timeline.updating
         skeleton.isHidden = text != nil
         message.text = text
         message.isHidden = text == nil
