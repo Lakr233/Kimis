@@ -270,7 +270,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
     func navigationController(_ navigation: UINavigationController, willShow destination: UIViewController, animated: Bool) {
         guard !defersEdgeToEdgeReturn else { return }
-        if animated, deferHeaderForEdgeToEdgeReturn(in: navigation, to: destination) { return }
+        if animated, animateEdgeToEdgeReturn(in: navigation, to: destination) { return }
         blurBackgroundColor.alpha = 1
         updateHeaderGeometry(for: destination, animated: animated)
         updateAppearances()
@@ -282,22 +282,36 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         updateAppearances()
     }
 
-    private func deferHeaderForEdgeToEdgeReturn(in navigation: UINavigationController, to destination: UIViewController) -> Bool {
+    private func animateEdgeToEdgeReturn(in navigation: UINavigationController, to destination: UIViewController) -> Bool {
         guard hasSideMountedSystemBars, !rootHeaderCollapsed, collapsesHeader(for: destination),
               let coordinator = navigation.transitionCoordinator,
               coordinator.viewController(forKey: .to) === destination
         else { return false }
 
-        // The embedded nav view is bottom-pinned. Moving its top to the edge during
-        // the slide can move UIKit's old-height transition content up and expose the bottom.
-        // Hold both the top anchor and the header that it depends on until the slide settles.
+        // Keep the pushed header's layout (and thus the embedded nav's frame) until UIKit
+        // is done with its old-height transition content. Only fade the chrome alongside the pop.
+        let chrome: [UIView] = [titleContainer, rightView, blurBackground, blurBackgroundColor, separator]
+        let initialAlphas = chrome.map(\.alpha)
         defersEdgeToEdgeReturn = true
-        let registered = coordinator.animate(alongsideTransition: { _ in }, completion: { [weak self] context in
+        let registered = coordinator.animateAlongsideTransition(in: view, animation: { _ in
+            chrome.forEach { $0.alpha = 0 }
+        }, completion: { [weak self] context in
             guard let self, defersEdgeToEdgeReturn else { return }
             defersEdgeToEdgeReturn = false
             let visible = context.viewController(forKey: context.isCancelled ? .from : .to)
             UIView.performWithoutAnimation {
                 self.updateHeaderGeometry(for: visible ?? self.associatedNavigationController.topViewController, animated: false)
+                if context.isCancelled {
+                    for (view, alpha) in zip(chrome, initialAlphas) { view.alpha = alpha }
+                } else {
+                    // The backdrop and separator have already faded out. Hide the controls
+                    // before restoring their container opacity for the next push.
+                    self.blurBackgroundColor.isHidden = true
+                    self.titleContainer.isHidden = true
+                    self.rightView.isHidden = true
+                    self.titleContainer.alpha = 1
+                    self.rightView.alpha = 1
+                }
             }
             updateAppearances()
         })
@@ -479,7 +493,8 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
             }
 
             if blurBackgroundColor.alpha > 0 {
-                withMainActor(delay: 0.5) {
+                withMainActor(delay: 0.5) { [weak self] in
+                    guard let self, !defersEdgeToEdgeReturn else { return }
                     withUIKitAnimation { self.blurBackgroundColor.alpha = 0 }
                 }
             }
