@@ -83,7 +83,10 @@ extension AttachUploadController.UploadRequest {
             sem?.wait()
             defer { sem?.signal() }
 
-            let attachment = source.req.requestDriveFileCreate(asset: url, setTask: { task in
+            var preparationError: String?
+            let attachment = source.req.requestDriveFileCreate(asset: url, onPreparationError: { message in
+                preparationError = message
+            }, setTask: { task in
                 self.associatedUrlTask = task
             }, setProgress: { progress in
                 self.progress = progress
@@ -92,7 +95,8 @@ extension AttachUploadController.UploadRequest {
                 self.associatedUrlTask = nil
                 self.progress = attachment == nil ? 0 : 1
                 self.attachment = attachment
-                self.error = attachment == nil ? "" : nil
+                self.error = attachment == nil ? preparationError ?? "" : nil
+                if let preparationError { presentError(preparationError) }
             }
         }
     }

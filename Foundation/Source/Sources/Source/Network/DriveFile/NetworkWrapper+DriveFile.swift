@@ -38,11 +38,12 @@ public extension Source.NetworkWrapper {
 
     func requestDriveFileCreate(
         asset: URL,
+        onPreparationError: ((String) -> Void)? = nil,
         setTask: ((URLSessionDataTask) -> Void)? = nil,
         setProgress: ((Double) -> Void)? = nil,
     ) -> Attachment? {
         guard let ctx else { return nil }
-        let result = ctx.network.requestDriveFileCreate(asset: asset) { task in
+        let result = ctx.network.requestDriveFileCreate(asset: asset, onPreparationError: onPreparationError) { task in
             setTask?(task)
         } setProgress: { progress in
             setProgress?(progress)

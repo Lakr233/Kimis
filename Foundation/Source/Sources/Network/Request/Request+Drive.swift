@@ -30,18 +30,46 @@ public extension Network {
         return decodeRequest(with: responseData)
     }
 
-    func requestDriveFileCreate(asset: URL, setTask: (URLSessionDataTask) -> Void, setProgress: @escaping (Double) -> Void) -> NMDriveFile? {
-        guard asset.isFileURL else {
-            assertionFailure("\(#function) only supports file url")
-            return nil
-        }
-        var fileData: Data
+    func requestDriveFileCreate(
+        asset: URL,
+        onPreparationError: ((String) -> Void)? = nil,
+        setTask: (URLSessionDataTask) -> Void,
+        setProgress: @escaping (Double) -> Void,
+    ) -> NMDriveFile? {
+        let request: URLRequest
         do {
-            fileData = try Data(contentsOf: asset)
+            request = try prepareDriveFileCreateRequest(asset: asset)
         } catch {
-            errorMessage.send(error.localizedDescription)
+            if let onPreparationError {
+                onPreparationError(error.localizedDescription)
+            } else {
+                errorMessage.send(error.localizedDescription)
+            }
             return nil
         }
+
+        let sendProgressDelegate = URLSendProgressDelegate { progress in
+            setProgress(progress.fractionCompleted)
+        }
+        let session = URLSession(
+            configuration: .ephemeral,
+            delegate: sendProgressDelegate,
+            delegateQueue: nil,
+        )
+        var responseData: Data?
+        makeRequest(with: request, with: session, setTask: setTask) { data in
+            responseData = data
+        }
+
+        return decodeRequest(with: responseData)
+    }
+
+    /// Final boundary shared by every new local attachment. Never construct an upload
+    /// request from the original bytes after an image preparation failure.
+    internal func prepareDriveFileCreateRequest(asset: URL) throws -> URLRequest {
+        guard asset.isFileURL else { throw DriveUploadImage.PreparationError.invalidFileURL }
+        let original = try Data(contentsOf: asset)
+        let fileData = try DriveUploadImage.prepare(original, filename: asset.lastPathComponent)
 
         var request = prepareRequest(for: .drive_files_create)
 
@@ -75,20 +103,7 @@ public extension Network {
         request.httpBody = body
         request.timeoutInterval *= 2
 
-        let sendProgressDelegate = URLSendProgressDelegate { progress in
-            setProgress(progress.fractionCompleted)
-        }
-        let session = URLSession(
-            configuration: .ephemeral,
-            delegate: sendProgressDelegate,
-            delegateQueue: nil,
-        )
-        var responseData: Data?
-        makeRequest(with: request, with: session, setTask: setTask) { data in
-            responseData = data
-        }
-
-        return decodeRequest(with: responseData)
+        return request
     }
 
     func requestDriveFileUpdate(fileId: String, folderId: String? = nil, name: String? = nil, isSensitive: Bool? = nil, comment: String? = nil) -> NMDriveFile? {

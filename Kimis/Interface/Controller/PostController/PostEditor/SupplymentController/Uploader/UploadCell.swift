@@ -132,8 +132,8 @@ extension AttachUploadController {
             }
             let status = request.status
             var title = status.title
-            if case let .failed(error) = status {
-                title += " \(error)"
+            if case let .failed(error) = status, !error.isEmpty {
+                title = error
             }
             switch status {
             case .pending, .uploading: activityIndicator.startAnimating()
@@ -142,6 +142,7 @@ extension AttachUploadController {
             iconView.image = status.icon
             iconView.tintColor = status.iconColor
             titleView.text = title
+            accessibilityLabel = "\(decodeFileName(url: request.assetFile)), \(title)"
             titleView.textColor = status.color
             let attr = try? FileManager.default.attributesOfItem(atPath: request.assetFile.path)
             let size = attr?[FileAttributeKey.size] as? UInt64 ?? 0

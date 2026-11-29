@@ -31,6 +31,7 @@ extension PostEditorToolbarView {
             .init(icon: .init(systemName: "photo.on.rectangle"), text: NSLocalizedString("Photo Library", comment: "Toolbar menu item to pick photos from Photo Library"), action: { _, anchor in
                 var config = PHPickerConfiguration(photoLibrary: .shared())
                 config.selectionLimit = 16
+                config.preferredAssetRepresentationMode = .current
                 let controller = PHPickerViewController(configuration: config)
                 controller.delegate = self
                 anchor.parentViewController?.present(controller, animated: true)
@@ -95,27 +96,33 @@ extension PostEditorToolbarView: PHPickerViewControllerDelegate, UIImagePickerCo
             for item in results where !resolveCanceled {
                 let provider = item.itemProvider
                 let objectSem = DispatchSemaphore(value: 0)
-                provider.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { url, _ in
+                // Ask for the concrete representation instead of round-tripping
+                // through UIImage/JPEG, which discards transparency and animation.
+                let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+                let imageType = types.first { $0.conforms(to: .image) && $0 != .image }
+                let type = imageType ?? types.first { $0.conforms(to: .movie) } ?? .data
+                provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
                     defer { objectSem.signal() }
-                    guard let origItemUrl = url else { return }
-                    if let image = UIImage(contentsOfFile: origItemUrl.path) {
-                        let tempDir = temporaryDirectory
-                            .appendingPathComponent("PhotoLibrary")
-                        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-                        let tempFile = tempDir
-                            .appendingPathComponent(UUID().uuidString)
-                            .appendingPathExtension("jpeg")
-                        try? Self.processJPEGImageData(image)?.write(to: tempFile)
-                        urls.append(tempFile)
+                    guard let url else { return }
+                    let tempDir = temporaryDirectory
+                        .appendingPathComponent("PhotoLibrary")
+                        .appendingPathComponent(UUID().uuidString)
+                    let tempFile: URL
+                    if let imageType {
+                        // Keep the existing non-identifying Photos upload name, but
+                        // use the extension of the chosen representation, not .jpeg.
+                        let ext = imageType.preferredFilenameExtension ?? url.pathExtension
+                        let name = tempDir.appendingPathComponent(UUID().uuidString)
+                        tempFile = ext.isEmpty ? name : name.appendingPathExtension(ext)
                     } else {
-                        let tempDir = temporaryDirectory
-                            .appendingPathComponent("Files")
-                        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-                        let tempFile = tempDir
-                            .appendingPathComponent(origItemUrl.lastPathComponent)
-                        try? FileManager.default.removeItem(at: tempFile)
-                        try? FileManager.default.copyItem(at: origItemUrl, to: tempFile)
+                        tempFile = tempDir.appendingPathComponent(url.lastPathComponent)
+                    }
+                    do {
+                        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+                        try FileManager.default.copyItem(at: url, to: tempFile)
                         urls.append(tempFile)
+                    } catch {
+                        print("[E] unable to copy selected photo library item: \(error.localizedDescription)")
                     }
                 }
                 objectSem.wait()
