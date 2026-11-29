@@ -165,10 +165,10 @@ extension PostEditorPollView {
                 let formatter = DateComponentsFormatter()
                 formatter.unitsStyle = .abbreviated
                 formatter.allowedUnits = [.day, .hour, .minute]
-                let str = formatter.string(from: date.timeIntervalSinceNow) ?? L10n.text("Unknown")
+                let str = formatter.string(from: date.timeIntervalSinceNow) ?? NSLocalizedString("Unknown", comment: "Fallback label when a value is unknown")
                 dateButton.setTitle(str, for: .normal)
             } else {
-                dateButton.setTitle(L10n.text("Long Term"), for: .normal)
+                dateButton.setTitle(NSLocalizedString("No Expiration", comment: "Poll duration label when a poll never expires"), for: .normal)
             }
         }
 
@@ -178,7 +178,7 @@ extension PostEditorPollView {
                 if post.poll?.choices.count ?? 0 < 10 {
                     post.poll?.choices.append("")
                 } else {
-                    presentError(L10n.text("Can not add more"))
+                    presentError(NSLocalizedString("Cannot add more choices", comment: "Error toast when reaching the maximum number of poll choices"))
                 }
             }
         }
@@ -212,11 +212,11 @@ extension PostEditorPollView.PollEditorControlCell {
 
             var describe: String {
                 let interval = rawValue
-                if interval <= 0 { return L10n.text("Long Term") }
+                if interval <= 0 { return NSLocalizedString("No Expiration", comment: "Poll duration label when a poll never expires") }
                 let formatter = DateComponentsFormatter()
                 formatter.unitsStyle = .abbreviated
                 formatter.allowedUnits = [.day, .hour, .minute]
-                return formatter.string(from: TimeInterval(interval)) ?? L10n.text("Unknown")
+                return formatter.string(from: TimeInterval(interval)) ?? NSLocalizedString("Unknown", comment: "Fallback label when a value is unknown")
             }
         }
 
@@ -268,10 +268,10 @@ extension PostEditorPollView.PollEditorControlCell {
             guard let post = getPost?() else { return nil }
             return .init(identifier: nil, previewProvider: nil) { _ in
                 UIMenu(children: [
-                    UIAction(title: L10n.text("Single Choice"), image: UIImage(systemName: "1.circle")) { _ in
+                    UIAction(title: NSLocalizedString("Single Choice", comment: "Poll type allowing a single selection"), image: UIImage(systemName: "1.circle")) { _ in
                         post.poll?.multiple = false
                     },
-                    UIAction(title: L10n.text("Multiple Choice"), image: UIImage(systemName: "list.bullet")) { _ in
+                    UIAction(title: NSLocalizedString("Multiple Choice", comment: "Poll type allowing multiple selections"), image: UIImage(systemName: "list.bullet")) { _ in
                         post.poll?.multiple = true
                     },
                 ])

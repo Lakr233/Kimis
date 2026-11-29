@@ -13,8 +13,8 @@ extension User {
 
     static let unavailable: User = .init(
         userId: unavailableUserId,
-        name: "Unknown",
-        username: "Unknown",
+        name: NSLocalizedString("Unknown", comment: "Fallback label when a value is unknown"),
+        username: "unknown",
         host: "localhost",
         avatarUrl: nil,
         avatarBlurHash: nil,

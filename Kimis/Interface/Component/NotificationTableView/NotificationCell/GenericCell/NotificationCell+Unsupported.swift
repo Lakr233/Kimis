@@ -29,12 +29,12 @@ extension NotificationCell {
 
         override func prepareForReuse() {
             super.prepareForReuse()
-            title.text = L10n.text("Unsupported Notification")
+            title.text = NSLocalizedString("Unsupported Notification", comment: "Placeholder row text for an unsupported notification type")
         }
 
         override func load(_ context: NotificationCell.Context) {
             super.load(context)
-            title.text = L10n.text("Unsupported Notification %@", context.notification?.type.rawValue ?? "(undefined)")
+            title.text = String.localizedStringWithFormat(NSLocalizedString("Unsupported Notification (%@)", comment: "Row text for an unsupported notification type; %@ is the raw notification type"), context.notification?.type.rawValue ?? NSLocalizedString("Unknown", comment: "Fallback label when a value is unknown"))
         }
     }
 }

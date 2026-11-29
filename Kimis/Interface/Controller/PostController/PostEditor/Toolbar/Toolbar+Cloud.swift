@@ -10,7 +10,7 @@ import UIKit
 extension PostEditorToolbarView {
     func createButtonsForCloudDrive() -> [ToolItemButton] { [
         ToolItemButton(post: post, toolMenu: [
-            .init(icon: .init(systemName: "cloud"), text: "Drive File", action: { post, _ in
+            .init(icon: .init(systemName: "cloud"), text: NSLocalizedString("Drive Files", comment: "Misskey Drive file picker title and toolbar menu item"), action: { post, _ in
                 let controller = AttachmentDrivePicker(post: post)
                 self.insertViewController(controller)
             }),

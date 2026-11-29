@@ -15,9 +15,9 @@ private let stubContext = NoteCell.Context(kind: .main)
 
 class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteractionDelegate {
     var _title: String {
-        if renoteId != nil { return L10n.text("Renote") }
-        if replyId != nil { return L10n.text("Reply") }
-        return L10n.text("Post")
+        if renoteId != nil { return NSLocalizedString("Renote", comment: "Navigation title when composing a renote or quote") }
+        if replyId != nil { return NSLocalizedString("Reply", comment: "Navigation title when composing a reply") }
+        return NSLocalizedString("New Note", comment: "Navigation title when composing a new note")
     }
 
     var renoteId: NoteID?
@@ -71,7 +71,7 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
 
         navigationItem.leftBarButtonItems = [
             .init(
-                title: L10n.text("Cancel"),
+                title: NSLocalizedString("Cancel", comment: "Generic cancel button"),
                 style: .plain,
                 target: self,
                 action: #selector(cancelButtonTapped),
@@ -79,7 +79,7 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
         ]
         navigationItem.rightBarButtonItems = [
             .init(
-                title: L10n.text("Send"),
+                title: NSLocalizedString("Send", comment: "Navigation button to publish a note"),
                 style: .done,
                 target: self,
                 action: #selector(sendButtonTapped),
@@ -115,16 +115,19 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
         }
 
         if renoteId != nil {
-            editor.placeholderText = L10n.text("Renote")
+            editor.placeholderText = NSLocalizedString("Add a comment…", comment: "Composer placeholder when quoting/renoting a note")
         }
         if let replyId, let initialNote = source?.notes.retain(replyId) {
             defer { toolbar.updateIcons() }
-            editor.placeholderText = L10n.text("Reply")
+            editor.placeholderText = NSLocalizedString("Write a reply…", comment: "Fallback composer placeholder when replying to a note")
             if let initialVis = Post.Visibility(rawValue: initialNote.visibility) {
                 post.visibility = initialVis
             }
             if let user = source?.users.retain(initialNote.userId) {
-                editor.placeholderText = L10n.text("Reply to %@", textParser.trimToPlainText(from: user.name))
+                editor.placeholderText = String.localizedStringWithFormat(
+                    NSLocalizedString("Reply to %@…", comment: "Composer placeholder when replying to a specific user; %@ is the user's display name"),
+                    textParser.trimToPlainText(from: user.name),
+                )
             }
             var replyingTo = [String]()
             var note: Note? = initialNote
@@ -343,11 +346,15 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
         if editor.post == .init() {
             dismiss(animated: true)
         } else {
-            let alert = UIAlertController(title: L10n.text("Discard"), message: L10n.text("Are you sure about it?"), preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: L10n.text("Discard"), style: .destructive, handler: { [weak self] _ in
+            let alert = UIAlertController(
+                title: NSLocalizedString("Discard Draft", comment: "Alert title confirming discarding an unsent note"),
+                message: NSLocalizedString("Are you sure you want to discard this draft?", comment: "Alert message confirming discarding an unsent note"),
+                preferredStyle: .alert,
+            )
+            alert.addAction(UIAlertAction(title: NSLocalizedString("Discard", comment: "Destructive button to discard a draft"), style: .destructive, handler: { [weak self] _ in
                 self?.dismiss(animated: true)
             }))
-            alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+            alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel))
             present(alert, animated: true)
         }
     }
@@ -358,7 +365,7 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
         let renote = renoteId
         let reply = replyId
 
-        let alert = UIAlertController(title: "✈️", message: L10n.text("Sending Post"), preferredStyle: .alert)
+        let alert = UIAlertController(title: "✈️", message: NSLocalizedString("Sending note…", comment: "Progress alert message while sending a note"), preferredStyle: .alert)
         present(alert, animated: true)
         DispatchQueue.global().async {
             let result = source.req.requestNoteCreate(forPost: post, renote: renote, reply: reply)
@@ -375,8 +382,12 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
                     if result != nil {
                         self.dismiss(animated: true)
                     } else {
-                        let alert = UIAlertController(title: L10n.text("Error"), message: L10n.text("Unable to send, please try again later"), preferredStyle: .alert)
-                        alert.addAction(UIAlertAction(title: L10n.text("Done"), style: .cancel))
+                        let alert = UIAlertController(
+                            title: NSLocalizedString("Error", comment: "Generic error alert title"),
+                            message: NSLocalizedString("Unable to send note. Try again later.", comment: "Error alert message when publishing a note fails"),
+                            preferredStyle: .alert,
+                        )
+                        alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: "Alert acknowledgement button"), style: .cancel))
                         self.present(alert, animated: true)
                     }
                 }
@@ -449,7 +460,7 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
         DispatchQueue.global().async {
             group.wait()
             guard !urls.isEmpty else {
-                presentError(L10n.text("Unable to load file"))
+                presentError(NSLocalizedString("Unable to load file", comment: "Error toast when dropped files cannot be loaded"))
                 return
             }
             print("[*] drop files\n", urls.map(\.path).joined(separator: "\n"))

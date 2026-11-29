@@ -38,7 +38,7 @@ extension NoteOperationStrip {
         startProgressIndicator()
         DispatchQueue.global().async {
             let ret = source.req.requestNoteReaction(reactionIdentifier: emojiOrDelete, forNote: note)
-            if ret == nil { presentError(L10n.text("Unable to update")) }
+            if ret == nil { presentError(NSLocalizedString("Unable to update reaction", comment: "Error toast when adding or removing a reaction fails")) }
             withMainActor { [weak self] in self?.updateDataSource() }
         }
     }

@@ -30,7 +30,7 @@ class ProfileEditorController: UINavigationController {
 private class _ProfileEditorController: MisskeySafariController {
     override init() {
         super.init()
-        title = L10n.text("Edit Profile")
+        title = NSLocalizedString("Edit Profile", comment: "Navigation title for the profile editor screen")
     }
 
     override func load() {
@@ -46,9 +46,9 @@ private class _ProfileEditorController: MisskeySafariController {
     @objc override func doneTapped() {
         dismiss(animated: true)
         DispatchQueue.global().async {
-            presentMessage(L10n.text("Updating Account Info"))
+            presentMessage(NSLocalizedString("Updating Account Info…", comment: "Status toast while refreshing current account info"))
             self.source?.populateUserInfo(forceUpdate: true)
-            presentMessage(L10n.text("Account Info Updated"))
+            presentMessage(NSLocalizedString("Account Info Updated", comment: "Status toast after refreshing current account info"))
         }
     }
 }

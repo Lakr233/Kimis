@@ -159,7 +159,13 @@
 				en,
 				Base,
 				"zh-Hans",
+				"zh-Hant",
 				ja,
+				ko,
+				de,
+				fr,
+				es,
+				vi,
 			);
 			mainGroup = 50BED12729277CDE00C9D7E2;
 			packageReferences = (
@@ -269,6 +275,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -333,6 +340,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -373,8 +381,8 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Kimis;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
-				INFOPLIST_KEY_NSCameraUsageDescription = "We will take photo with this permission when you asked to do, and we will attach picture to your post or request when possible.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "We will take video or record audio with this post when you reuqested.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Kimis uses the camera to capture photos and videos for your notes.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Kimis uses the microphone to record audio for videos attached to your notes.";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = Launcher;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -441,8 +449,8 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Kimis;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
-				INFOPLIST_KEY_NSCameraUsageDescription = "We will take photo with this permission when you asked to do, and we will attach picture to your post or request when possible.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "We will take video or record audio with this post when you reuqested.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Kimis uses the camera to capture photos and videos for your notes.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Kimis uses the microphone to record audio for videos attached to your notes.";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = Launcher;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

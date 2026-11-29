@@ -95,7 +95,7 @@ extension ReactionStrip {
                             forNote: reactionElement.noteId,
                         )
                     } else {
-                        presentError(L10n.text("This reaction is not available"))
+                        presentError(NSLocalizedString("This reaction is unavailable", comment: "Error toast when tapping a reaction emoji from a remote server that cannot be used"))
                     }
                 } else if let textEmoji = reactionElement.text {
                     _ = source.req.requestNoteReaction(
@@ -103,7 +103,7 @@ extension ReactionStrip {
                         forNote: reactionElement.noteId,
                     )
                 } else {
-                    presentError(L10n.text("Unable to find this reaction"))
+                    presentError(NSLocalizedString("Reaction not found", comment: "Error toast when a reaction emoji cannot be resolved"))
                 }
             }
         }

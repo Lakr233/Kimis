@@ -79,9 +79,9 @@ extension NotificationTableView: UITableViewDelegate, UITableViewDataSource {
         }
         let count = itemCount
         if count > 0 {
-            footer.set(title: L10n.text("%d notification(s)", count))
+            footer.set(title: String.localizedStringWithFormat(NSLocalizedString("%lld notifications", comment: "Pluralized footer count of notifications"), Int64(count)))
         } else {
-            footer.set(title: L10n.text("🥲 Nothing Here"))
+            footer.set(title: NSLocalizedString("Nothing Here", comment: "Empty state footer when a list has no items"))
         }
         return footer
     }

@@ -64,7 +64,7 @@ extension TrendingTableView {
 
         func load(_ trending: Trending) {
             title.text = trending.tag
-            subtitle.text = L10n.text("%d user(s)", trending.usersCount)
+            subtitle.text = String.localizedStringWithFormat(NSLocalizedString("%lld users", comment: "Pluralized count of users"), Int64(trending.usersCount))
         }
     }
 }

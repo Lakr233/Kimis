@@ -28,7 +28,7 @@ extension NoteCell {
             icon.tintColor = .accent
             icon.contentMode = .scaleAspectFit
             icon.image = UIImage.fluent(.arrow_collapse_all_filled)
-            label.text = L10n.text("Load More Replies")
+            label.text = NSLocalizedString("Load More Replies", comment: "Button to load earlier replies in a note thread")
             label.textColor = .accent
             label.textAlignment = .left
             label.numberOfLines = 1

@@ -15,7 +15,7 @@ extension Note {
         noteId: missingNoteId,
         url: nil,
         date: .init(timeIntervalSince1970: 0),
-        text: "This note is not available at this time.",
+        text: NSLocalizedString("This note is unavailable.", comment: "Placeholder text shown when note data cannot be loaded"),
         visibility: "public",
         userId: "__missing_note_user_id__",
     )

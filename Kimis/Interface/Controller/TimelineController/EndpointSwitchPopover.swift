@@ -34,7 +34,7 @@ class EndpointSwitchPopover: ViewController, UIPopoverPresentationControllerDele
         }
     }
 
-    let titleLabel = UILabel(text: L10n.text("👉\nSwitch Endpoint"))
+    let titleLabel = UILabel(text: NSLocalizedString("👉\nSwitch Timeline", comment: "Header title of the timeline switcher popover"))
     let stackView = UIStackView()
 
     let inset = UIEdgeInsets(inset: 14)
@@ -193,19 +193,19 @@ private extension TimelineSource.Endpoint {
 
     var title: String {
         switch self {
-        case .home: L10n.text("Home")
-        case .local: L10n.text("Local")
-        case .hybrid: L10n.text("Hybrid")
-        case .global: L10n.text("Global")
+        case .home: NSLocalizedString("Home", comment: "Misskey Home timeline name and Home visibility option")
+        case .local: NSLocalizedString("Local", comment: "Misskey Local timeline name")
+        case .hybrid: NSLocalizedString("Social", comment: "Misskey Social (hybrid) timeline name combining Home and Local")
+        case .global: NSLocalizedString("Global", comment: "Misskey Global timeline name")
         }
     }
 
     var explanation: String {
         switch self {
-        case .home: L10n.text("Your main timeline at a glance, with posts from the people you follow.")
-        case .local: L10n.text("Notes on your server.")
-        case .hybrid: L10n.text("Notes on local and remote servers.")
-        case .global: L10n.text("Everything you need to know about everything.")
+        case .home: NSLocalizedString("Notes from people you follow.", comment: "Description of the Misskey Home timeline")
+        case .local: NSLocalizedString("Notes from users on your server.", comment: "Description of the Misskey Local timeline")
+        case .hybrid: NSLocalizedString("Notes from your Home and Local timelines.", comment: "Description of the Misskey Social (hybrid) timeline")
+        case .global: NSLocalizedString("Notes from all connected servers.", comment: "Description of the Misskey Global timeline")
         }
     }
 }

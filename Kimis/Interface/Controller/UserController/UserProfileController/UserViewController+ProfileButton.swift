@@ -93,8 +93,8 @@ extension UserViewController.ProfileView.ProfileButton {
 //        },
 
         // 三选一
-        .init(title: L10n.text("Pending")) { source, profile, referencedView, progress in
-            presentConfirmation(message: L10n.text("Cancel follow request?"), onConfim: {
+        .init(title: NSLocalizedString("Requested", comment: "Profile button label when a follow request is pending approval")) { source, profile, referencedView, progress in
+            presentConfirmation(message: NSLocalizedString("Cancel follow request?", comment: "Confirmation prompt to cancel an outgoing follow request"), onConfim: {
                 progress.startAnimate()
                 DispatchQueue.global().async {
                     source?.req.requestFollowCancel(userId: profile.userId)
@@ -104,8 +104,8 @@ extension UserViewController.ProfileView.ProfileButton {
         } qualification: { _, profile in
             profile.hasPendingFollowRequestFromYou
         },
-        .init(title: L10n.text("Following"), action: { source, profile, referencedView, progress in
-            presentConfirmation(message: L10n.text("Unfollow this user?"), onConfim: {
+        .init(title: NSLocalizedString("Following", comment: "Profile button label and list title for accounts being followed"), action: { source, profile, referencedView, progress in
+            presentConfirmation(message: NSLocalizedString("Unfollow this user?", comment: "Confirmation prompt before unfollowing a user"), onConfim: {
                 progress.startAnimate()
                 DispatchQueue.global().async {
                     source?.req.requestFollowDelete(userId: profile.userId)
@@ -116,7 +116,7 @@ extension UserViewController.ProfileView.ProfileButton {
             source?.user.userId != profile.userId &&
                 profile.isFollowing
         }),
-        .init(title: L10n.text("Follow"), action: { source, profile, _, progress in
+        .init(title: NSLocalizedString("Follow", comment: "Profile button to follow a user"), action: { source, profile, _, progress in
             progress.startAnimate()
             DispatchQueue.global().async {
                 source?.req.requestFollow(userId: profile.userId)
@@ -128,8 +128,8 @@ extension UserViewController.ProfileView.ProfileButton {
                 && !profile.hasPendingFollowRequestFromYou
         }),
 
-        .init(title: L10n.text("Accept")) { source, profile, referencedView, progress in
-            presentConfirmation(message: L10n.text("Accept this follower?"), onConfim: {
+        .init(title: NSLocalizedString("Accept", comment: "Profile button to accept an incoming follow request")) { source, profile, referencedView, progress in
+            presentConfirmation(message: NSLocalizedString("Accept this follower?", comment: "Confirmation prompt to approve an incoming follow request"), onConfim: {
                 progress.startAnimate()
                 DispatchQueue.global().async {
                     source?.req.requestFollowerApprove(userId: profile.userId)
@@ -247,12 +247,12 @@ extension UserViewController.ProfileView.ProfileButton {
 
         static let menu: [[UserMenuAction]] = [
             [
-                UserMenuAction(title: L10n.text("Refresh"), image: "arrow.clockwise", action: { source, profile, _ in
+                UserMenuAction(title: NSLocalizedString("Refresh", comment: "Menu action to refresh user profile"), image: "arrow.clockwise", action: { source, profile, _ in
                     if profile.absoluteUsername.lowercased() == source.user.absoluteUsername.lowercased() {
-                        presentMessage(L10n.text("Updating Account Info"))
+                        presentMessage(NSLocalizedString("Updating Account Info…", comment: "Status toast while refreshing current account info"))
                         DispatchQueue.global().async {
                             source.populateUserInfo(forceUpdate: true)
-                            presentMessage(L10n.text("Account Info Updated"))
+                            presentMessage(NSLocalizedString("Account Info Updated", comment: "Status toast after refreshing current account info"))
                         }
                     } else {
                         UserViewController.reload(userId: profile.userId)
@@ -262,14 +262,25 @@ extension UserViewController.ProfileView.ProfileButton {
             [
                 UserMenuAction(
                     title: { _, profile in
-                        L10n.text("Notes %d", profile.notesCount)
+                        String.localizedStringWithFormat(
+                            NSLocalizedString("Notes: %lld", comment: "Profile menu item showing user's total note count"),
+                            Int64(profile.notesCount),
+                        )
                     }, image: "number", action: { _, profile, _ in
-                        presentMessage(L10n.text("You have %d notes", profile.notesCount))
+                        presentMessage(
+                            String.localizedStringWithFormat(
+                                NSLocalizedString("%lld notes", comment: "Pluralized count of notes"),
+                                Int64(profile.notesCount),
+                            ),
+                        )
                     }, qualification: { _, _ in true },
                 ),
                 UserMenuAction(
                     title: { _, profile in
-                        L10n.text("Following %d", profile.followingCount)
+                        String.localizedStringWithFormat(
+                            NSLocalizedString("Following: %lld", comment: "Profile menu item showing how many users this profile follows"),
+                            Int64(profile.followingCount),
+                        )
                     }, image: "person", action: { _, profile, anchor in
                         let controller = FollowingController(userId: profile.userId)
                         anchor.parentViewController?.present(next: controller)
@@ -277,7 +288,10 @@ extension UserViewController.ProfileView.ProfileButton {
                 ),
                 UserMenuAction(
                     title: { _, profile in
-                        L10n.text("Followed By %d", profile.followersCount)
+                        String.localizedStringWithFormat(
+                            NSLocalizedString("Followers: %lld", comment: "Profile menu item showing how many followers this profile has"),
+                            Int64(profile.followersCount),
+                        )
                     }, image: "person", action: { _, profile, anchor in
                         let controller = FollowerController(userId: profile.userId)
                         anchor.parentViewController?.present(next: controller)
@@ -285,36 +299,43 @@ extension UserViewController.ProfileView.ProfileButton {
                 ),
             ],
             [
-                UserMenuAction(title: L10n.text("Copy Name"), image: "doc.on.doc") { _, profile, _ in
+                UserMenuAction(title: NSLocalizedString("Copy Name", comment: "Menu action to copy user's display name"), image: "doc.on.doc") { _, profile, _ in
                     UIPasteboard.general.string = profile.name
-                    presentMessage(L10n.text("Copied"))
+                    presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
                 } qualification: { _, _ in
                     true
                 },
-                UserMenuAction(title: L10n.text("Copy Username"), image: "doc.on.doc") { _, profile, _ in
+                UserMenuAction(title: NSLocalizedString("Copy Username", comment: "Menu action to copy user's @handle"), image: "doc.on.doc") { _, profile, _ in
                     UIPasteboard.general.string = profile.absoluteUsername
-                    presentMessage(L10n.text("Copied"))
+                    presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
                 } qualification: { _, _ in
                     true
                 },
-                UserMenuAction(title: L10n.text("Copy Description"), image: "doc.on.doc") { _, profile, _ in
+                UserMenuAction(title: NSLocalizedString("Copy Bio", comment: "Menu action to copy user's profile bio"), image: "doc.on.doc") { _, profile, _ in
                     UIPasteboard.general.string = profile.description
-                    presentMessage(L10n.text("Copied"))
+                    presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
                 } qualification: { _, _ in
                     true
                 },
-                UserMenuAction(title: L10n.text("Open In Browser"), image: "safari") { source, profile, _ in
+                UserMenuAction(title: NSLocalizedString("Open in Browser", comment: "Menu or share action to open note or profile in browser"), image: "safari") { source, profile, _ in
                     UIApplication.shared.open(source.host.appendingPathComponent(profile.absoluteUsername))
                 } qualification: { _, _ in
                     true
                 },
             ],
             [
-                UserMenuAction(title: L10n.text("Block"), image: "hand.raised", attributes: [.destructive]) { source, profile, anchor in
+                UserMenuAction(title: NSLocalizedString("Block", comment: "Action to block a user"), image: "hand.raised", attributes: [.destructive]) { source, profile, anchor in
                     let name = TextParser().trimToPlainText(from: profile.name)
-                    let alert = UIAlertController(title: "⚠️", message: L10n.text("Are you sure you want to block %@?", name), preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: L10n.text("Block"), style: .destructive, handler: { _ in
-                        let progress = UIAlertController(title: "⏳", message: L10n.text("Sending Request"), preferredStyle: .alert)
+                    let alert = UIAlertController(
+                        title: "⚠️",
+                        message: String.localizedStringWithFormat(
+                            NSLocalizedString("Are you sure you want to block %@?", comment: "Confirmation prompt before blocking a user; %@ is the user's name"),
+                            name,
+                        ),
+                        preferredStyle: .alert,
+                    )
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Block", comment: "Action to block a user"), style: .destructive, handler: { _ in
+                        let progress = UIAlertController(title: "⏳", message: NSLocalizedString("Sending request…", comment: "Progress alert while sending an API request"), preferredStyle: .alert)
                         anchor.parentViewController?.present(progress, animated: true)
                         DispatchQueue.global().async {
                             defer { withMainActor {
@@ -324,16 +345,23 @@ extension UserViewController.ProfileView.ProfileButton {
                             let ret = source.req.requestForBlockUser(userId: profile.userId)
                         }
                     }))
-                    alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel))
                     anchor.parentViewController?.present(alert, animated: true)
                 } qualification: { source, profile in
                     !profile.isBlocking && profile.absoluteUsername.lowercased() != source.user.absoluteUsername.lowercased()
                 },
-                UserMenuAction(title: L10n.text("Unblock"), image: "lock.slash", attributes: [.destructive]) { source, profile, anchor in
+                UserMenuAction(title: NSLocalizedString("Unblock", comment: "Action to unblock a user"), image: "lock.slash", attributes: [.destructive]) { source, profile, anchor in
                     let name = TextParser().trimToPlainText(from: profile.name)
-                    let alert = UIAlertController(title: "⚠️", message: L10n.text("Are you sure you want to unblock %@?", name), preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: L10n.text("Unblock"), style: .destructive, handler: { _ in
-                        let progress = UIAlertController(title: "⏳", message: L10n.text("Sending Request"), preferredStyle: .alert)
+                    let alert = UIAlertController(
+                        title: "⚠️",
+                        message: String.localizedStringWithFormat(
+                            NSLocalizedString("Are you sure you want to unblock %@?", comment: "Confirmation prompt before unblocking a user; %@ is the user's name"),
+                            name,
+                        ),
+                        preferredStyle: .alert,
+                    )
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Unblock", comment: "Action to unblock a user"), style: .destructive, handler: { _ in
+                        let progress = UIAlertController(title: "⏳", message: NSLocalizedString("Sending request…", comment: "Progress alert while sending an API request"), preferredStyle: .alert)
                         anchor.parentViewController?.present(progress, animated: true)
                         DispatchQueue.global().async {
                             defer { withMainActor {
@@ -343,16 +371,23 @@ extension UserViewController.ProfileView.ProfileButton {
                             let ret = source.req.requestForUnblockUser(userId: profile.userId)
                         }
                     }))
-                    alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel))
                     anchor.parentViewController?.present(alert, animated: true)
                 } qualification: { source, profile in
                     profile.isBlocking && profile.absoluteUsername.lowercased() != source.user.absoluteUsername.lowercased()
                 },
-                UserMenuAction(title: L10n.text("Remove Follower"), image: "star.slash", attributes: [.destructive]) { source, profile, anchor in
+                UserMenuAction(title: NSLocalizedString("Remove Follower", comment: "Menu action to remove someone from your followers"), image: "star.slash", attributes: [.destructive]) { source, profile, anchor in
                     let name = TextParser().trimToPlainText(from: profile.name)
-                    let alert = UIAlertController(title: "⚠️", message: L10n.text("Are you sure you want to remove %@?", name), preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: L10n.text("Remove"), style: .destructive, handler: { _ in
-                        let progress = UIAlertController(title: "⏳", message: L10n.text("Sending Request"), preferredStyle: .alert)
+                    let alert = UIAlertController(
+                        title: "⚠️",
+                        message: String.localizedStringWithFormat(
+                            NSLocalizedString("Are you sure you want to remove %@?", comment: "Confirmation prompt before removing a follower; %@ is the user's name"),
+                            name,
+                        ),
+                        preferredStyle: .alert,
+                    )
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Remove", comment: "Destructive confirm button to remove an item or follower"), style: .destructive, handler: { _ in
+                        let progress = UIAlertController(title: "⏳", message: NSLocalizedString("Sending request…", comment: "Progress alert while sending an API request"), preferredStyle: .alert)
                         anchor.parentViewController?.present(progress, animated: true)
                         DispatchQueue.global().async {
                             defer { withMainActor {
@@ -362,16 +397,23 @@ extension UserViewController.ProfileView.ProfileButton {
                             source.req.requestFollowerInvalidate(userId: profile.userId)
                         }
                     }))
-                    alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel))
                     anchor.parentViewController?.present(alert, animated: true)
                 } qualification: { source, profile in
                     profile.isFollowed && profile.absoluteUsername.lowercased() != source.user.absoluteUsername.lowercased()
                 },
-                UserMenuAction(title: L10n.text("Report"), image: "exclamationmark.bubble", attributes: [.destructive]) { source, profile, anchor in
+                UserMenuAction(title: NSLocalizedString("Report", comment: "Action to report a user or note"), image: "exclamationmark.bubble", attributes: [.destructive]) { source, profile, anchor in
                     let name = TextParser().trimToPlainText(from: profile.name)
-                    let alert = UIAlertController(title: "⚠️", message: L10n.text("Are you sure you want to report %@?", name), preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: L10n.text("Report"), style: .destructive, handler: { _ in
-                        let progress = UIAlertController(title: "⏳", message: L10n.text("Sending Request"), preferredStyle: .alert)
+                    let alert = UIAlertController(
+                        title: "⚠️",
+                        message: String.localizedStringWithFormat(
+                            NSLocalizedString("Are you sure you want to report %@?", comment: "Confirmation prompt before reporting a user; %@ is the user's name"),
+                            name,
+                        ),
+                        preferredStyle: .alert,
+                    )
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Report", comment: "Action to report a user or note"), style: .destructive, handler: { _ in
+                        let progress = UIAlertController(title: "⏳", message: NSLocalizedString("Sending request…", comment: "Progress alert while sending an API request"), preferredStyle: .alert)
                         anchor.parentViewController?.present(progress, animated: true)
                         DispatchQueue.global().async {
                             defer { withMainActor {
@@ -381,7 +423,7 @@ extension UserViewController.ProfileView.ProfileButton {
                             source.req.requestReportUser(userId: profile.userId)
                         }
                     }))
-                    alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel))
                     anchor.parentViewController?.present(alert, animated: true)
                 } qualification: { source, profile in
                     profile.absoluteUsername.lowercased() != source.user.absoluteUsername.lowercased()
