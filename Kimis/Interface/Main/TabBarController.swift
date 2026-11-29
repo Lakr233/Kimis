@@ -118,6 +118,10 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
             timeline.scrollSelectedFeedToTop()
             return
         }
+        if let search = controller as? SearchController {
+            search.scrollToTop()
+            return
+        }
         // Keep the existing scroll-to-top offset below the navigation title.
         if let scrollView = controller.view as? UIScrollView {
             scrollView.setContentOffset(.init(x: 0, y: -topBarHeight - 50), animated: true)
@@ -195,7 +199,8 @@ private class NoTitleNavController: UINavigationController, UINavigationControll
             if isToolbarHidden { setToolbarHidden(false, animated: animated) }
         } else {
             if !isToolbarHidden { setToolbarHidden(true, animated: animated) }
-            if isNavigationBarHidden { setNavigationBarHidden(false, animated: animated) }
+            let isSearchRoot = viewController is SearchController && viewController === viewControllers.first
+            if isNavigationBarHidden != isSearchRoot { setNavigationBarHidden(isSearchRoot, animated: animated) }
         }
     }
 

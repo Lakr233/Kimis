@@ -331,6 +331,12 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         scrollHeaderActive = scrolls
         previousScrollPosition = nil
         setScrollHeaderOffset(0)
+        // Keep hidden root chrome out of the first frame, before the appearance update runs.
+        titleContainer.isHidden = collapsed
+        rightView.isHidden = collapsed
+        blurBackground.isHidden = collapsed
+        blurBackgroundColor.isHidden = collapsed
+        separator.isHidden = collapsed
         titleContainer.snp.updateConstraints { make in
             make.height.equalTo(collapsed ? 0 : titleLineHeight)
         }
@@ -354,7 +360,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         let extendsToTop = rootHeaderCollapsed && hasSideMountedSystemBars
         let top = if extendsToTop {
             navigationTopAtEdge
-        } else if scrollHeaderActive {
+        } else if rootHeaderCollapsed || scrollHeaderActive {
             navigationTopAtSafeArea
         } else {
             navigationTopBelowHeader

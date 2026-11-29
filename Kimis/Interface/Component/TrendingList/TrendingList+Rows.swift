@@ -23,7 +23,8 @@ extension TrendingList {
             title.font = .preferredFont(forTextStyle: .headline)
             title.textColor = .label
             title.adjustsFontForContentSizeCategory = true
-            title.numberOfLines = 2
+            title.numberOfLines = 1
+            title.lineBreakMode = .byTruncatingTail
             subtitle.font = .preferredFont(forTextStyle: .subheadline)
             subtitle.textColor = .secondaryLabel
             subtitle.adjustsFontForContentSizeCategory = true
