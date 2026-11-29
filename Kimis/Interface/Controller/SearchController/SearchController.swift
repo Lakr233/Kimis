@@ -5,7 +5,6 @@ import UIKit
 
 class SearchController: ViewController {
     private enum Row {
-        case shortcut(Shortcut)
         case hit(SearchResults.Kind, SearchHit)
         case action(String, () -> Void)
         case message(String)
@@ -17,22 +16,21 @@ class SearchController: ViewController {
         var rows: [Row]
     }
 
-    private struct Shortcut {
-        let title: String
-        let destination: () -> UIViewController
-    }
-
     struct Snapshot {
         fileprivate let draft: String
         fileprivate let results: SearchResults?
         fileprivate let submitted: SearchResults?
         fileprivate let isSubmitted: Bool
         fileprivate let wasFocused: Bool
+        fileprivate let browseOffset: CGFloat
     }
 
     private let searchBar = UISearchBar()
     private let scopeBar = UISegmentedControl()
     private let tableView = UITableView(frame: .zero, style: .plain)
+    private let landing = SearchDiscoverLanding()
+    private let favoritesEntry = UIView()
+    private var pendingBrowseOffset: CGFloat?
     private let showsBookmarks: Bool
     private let serviceForSource: (Source) -> SearchResultsService
     private var sections: [Section] = []
@@ -47,22 +45,6 @@ class SearchController: ViewController {
     private var spinnerDelay: Task<Void, Never>?
     private var showSpinner = false
     private var jobs: [SearchResults.Kind: (UUID, Task<Void, Never>)] = [:]
-
-    private lazy var shortcuts: [Shortcut] = {
-        var entries: [Shortcut] = [
-            .init(title: NSLocalizedString("Trending", comment: "Navigation title and section header for trending content"), destination: {
-                HashtagTrendController()
-            }),
-            .init(title: NSLocalizedString("Popular Users", comment: "Discover row for popular users"), destination: { [showsBookmarks] in
-                if showsBookmarks { return SmallUsersListController() }
-                return LargeUsersListController()
-            }),
-        ]
-        if showsBookmarks {
-            entries.append(.init(title: NSLocalizedString("Favorites", comment: "Discover row and screen title for favorited notes"), destination: { BookmarkController() }))
-        }
-        return entries
-    }()
 
     init(showsBookmarks: Bool = true, serviceForSource: @escaping (Source) -> SearchResultsService = SearchResultsService.init(source:)) {
         self.showsBookmarks = showsBookmarks
@@ -121,7 +103,8 @@ class SearchController: ViewController {
         scopeBar.accessibilityLabel = NSLocalizedString("Search scope", comment: "Accessibility label for the search filter control")
         scopeBar.accessibilityIdentifier = "search.scope"
         scopeBar.isHidden = true
-        let top = UIStackView(arrangedSubviews: [searchBar, scopeBar])
+        if showsBookmarks { configureFavoritesEntry() }
+        let top = UIStackView(arrangedSubviews: [searchBar, scopeBar, favoritesEntry])
         top.axis = .vertical
         top.spacing = 4
         top.translatesAutoresizingMaskIntoConstraints = false
@@ -138,6 +121,16 @@ class SearchController: ViewController {
         tableView.register(SearchResultCell.self, forCellReuseIdentifier: SearchResultCell.reuseIdentifier)
         tableView.dataSource = self
         tableView.delegate = self
+        let browseView = landing.collectionView
+        browseView.translatesAutoresizingMaskIntoConstraints = false
+        landing.onSelect = { [weak self] tag, id in
+            guard let self, !self.landing.collectionView.isHidden,
+                  let source = self.source, source === Account.shared.source else { return }
+            self.searchBar.resignFirstResponder()
+            ControllerRouting.pushing(tag: tag, referencer: self, associatedData: id)
+        }
+        landing.onUpdate = { [weak self] in self?.viewIfLoaded?.setNeedsLayout() }
+        view.addSubview(browseView)
         view.addSubview(top)
         view.addSubview(tableView)
         view.keyboardLayoutGuide.followsUndockedKeyboard = false
@@ -150,12 +143,19 @@ class SearchController: ViewController {
             tableView.leadingAnchor.constraint(equalTo: view.readableContentGuide.leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: view.readableContentGuide.trailingAnchor),
             tableView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            browseView.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 8),
+            browseView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            browseView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            browseView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
         ])
 
         Account.shared.$source.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
             guard let self, self.source !== Account.shared.source else { return }
             self.stopRequests()
             self.source = Account.shared.source
+            self.pendingBrowseOffset = nil
+            self.landing.reset()
+            self.composing = false
             self.searchBar.text = nil
             self.submitted = nil
             self.results = nil
@@ -164,6 +164,58 @@ class SearchController: ViewController {
             self.render(resetPosition: true)
         }.store(in: &cancellable)
         render(resetPosition: true)
+    }
+
+    private func configureFavoritesEntry() {
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = NSLocalizedString("Favorites", comment: "Discover entry and screen title for favorited notes")
+        configuration.contentInsets = .init(top: 4, leading: 8, bottom: 4, trailing: 8)
+        configuration.titleLineBreakMode = .byWordWrapping
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var attributes = incoming
+            attributes.font = .preferredFont(forTextStyle: .subheadline)
+            return attributes
+        }
+        let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
+            guard let self else { return }
+            self.searchBar.resignFirstResponder()
+            self.present(next: BookmarkController())
+        })
+        button.accessibilityIdentifier = "search.favorites"
+        button.isPointerInteractionEnabled = true
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        button.titleLabel?.numberOfLines = 0
+        button.translatesAutoresizingMaskIntoConstraints = false
+        favoritesEntry.addSubview(button)
+        let minimumHeight = button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+        minimumHeight.priority = .defaultHigh // Allow the stack view to collapse the entry during search.
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: favoritesEntry.leadingAnchor, constant: 8),
+            button.trailingAnchor.constraint(lessThanOrEqualTo: favoritesEntry.trailingAnchor, constant: -8),
+            button.topAnchor.constraint(equalTo: favoritesEntry.topAnchor),
+            button.bottomAnchor.constraint(equalTo: favoritesEntry.bottomAnchor),
+            minimumHeight,
+        ])
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.preferredContentSizeCategory != previousTraitCollection?.preferredContentSizeCategory {
+            landing.collectionView.collectionViewLayout.invalidateLayout()
+            landing.collectionView.visibleCells.forEach { $0.setNeedsLayout() }
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let browseView = landing.collectionView
+        guard !browseView.isHidden, let target = pendingBrowseOffset, browseView.bounds.height > 0 else { return }
+        browseView.layoutIfNeeded()
+        let maximum = max(0, browseView.contentSize.height - browseView.bounds.height)
+        // A replacement controller (e.g. Duo compact ↔ regular) may not have loaded its sections yet.
+        guard target <= maximum || !landing.isLoading else { return }
+        pendingBrowseOffset = nil
+        browseView.setContentOffset(CGPoint(x: 0, y: min(target, maximum)), animated: false)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -200,6 +252,7 @@ class SearchController: ViewController {
             draft: composing ? (results?.query ?? "") : (searchBar.text ?? ""),
             results: results, submitted: submitted, isSubmitted: isSubmitted,
             wasFocused: searchBar.searchTextField.isFirstResponder,
+            browseOffset: pendingBrowseOffset ?? max(0, landing.collectionView.contentOffset.y),
         )
     }
 
@@ -212,6 +265,7 @@ class SearchController: ViewController {
         isSubmitted = snapshot.isSubmitted
         composing = false
         restoreFocus = snapshot.wasFocused
+        pendingBrowseOffset = snapshot.browseOffset
         visible = false
         render(position: results?.position)
     }
@@ -408,14 +462,21 @@ class SearchController: ViewController {
     }
 
     private func render(resetPosition: Bool = false, position: CGFloat? = nil) {
-        if composing {
-            sections = []
-        } else if let results {
-            sections = resultSections(results)
-        } else {
-            sections = [.init(rows: shortcuts.map(Row.shortcut))]
+        let browsing = !composing && results == nil
+        let browseView = landing.collectionView
+        if !browsing, !browseView.isHidden, pendingBrowseOffset == nil {
+            pendingBrowseOffset = max(0, browseView.contentOffset.y)
         }
+        browseView.isHidden = !browsing
+        tableView.isHidden = browsing
+        favoritesEntry.isHidden = !browsing || !showsBookmarks
         updateScopes()
+        if browsing {
+            if visible { landing.loadIfNeeded(source: source) }
+            view.setNeedsLayout()
+            return
+        }
+        sections = composing ? [] : results.map(resultSections) ?? []
         tableView.reloadData()
         if let target = resetPosition ? 0 : position {
             tableView.layoutIfNeeded()
@@ -539,8 +600,6 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
             let cell = tableView.dequeueReusableCell(withIdentifier: SearchResultCell.reuseIdentifier, for: indexPath) as! SearchResultCell
             cell.configure(hit, kind: kind, separator: indexPath.row > 0)
             return cell
-        case let .shortcut(shortcut):
-            return shortcutCell(shortcut)
         case let .action(title, _):
             return actionCell(title)
         case let .message(message):
@@ -561,39 +620,6 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
         }
     }
 
-    private func shortcutCell(_ shortcut: Shortcut) -> UITableViewCell {
-        let cell = UITableViewCell()
-        cell.selectionStyle = .none
-        cell.isAccessibilityElement = false
-        cell.backgroundColor = .systemBackground
-        var configuration = UIButton.Configuration.tinted()
-        configuration.title = shortcut.title
-        configuration.contentInsets = .init(top: 8, leading: 12, bottom: 8, trailing: 12)
-        configuration.titleLineBreakMode = .byWordWrapping
-        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var attributes = incoming
-            attributes.font = .preferredFont(forTextStyle: .subheadline)
-            return attributes
-        }
-        let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
-            self?.open(shortcut)
-        })
-        button.contentHorizontalAlignment = .leading
-        button.isPointerInteractionEnabled = true
-        button.titleLabel?.adjustsFontForContentSizeCategory = true
-        button.titleLabel?.numberOfLines = 0
-        button.translatesAutoresizingMaskIntoConstraints = false
-        cell.contentView.addSubview(button)
-        NSLayoutConstraint.activate([
-            button.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 4),
-            button.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -4),
-            button.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 16),
-            button.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -16),
-            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-        ])
-        return cell
-    }
-
     private func actionCell(_ title: String) -> UITableViewCell {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         cell.backgroundColor = .systemBackground
@@ -606,11 +632,6 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
         return cell
     }
 
-    private func open(_ shortcut: Shortcut) {
-        searchBar.resignFirstResponder()
-        present(next: shortcut.destination())
-    }
-
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         switch sections[indexPath.section].rows[indexPath.row] {
@@ -619,7 +640,6 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
             rememberPosition()
             searchBar.resignFirstResponder()
             ControllerRouting.pushing(tag: kind.route, referencer: self, associatedData: hit.id)
-        case .shortcut: break
         case let .action(_, run): run()
         case .message, .loading: break
         }

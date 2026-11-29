@@ -7,25 +7,7 @@ final class DiscoverCollectionView: UICollectionView {
 
     init() {
         let layout = UICollectionViewCompositionalLayout { _, environment in
-            let sideInset: CGFloat = 16
-            let spacing: CGFloat = 12
-            let minimumTileWidth: CGFloat = 220
-            let width = environment.container.effectiveContentSize.width
-            let traits = environment.traitCollection
-            let columns = traits.preferredContentSizeCategory.isAccessibilityCategory ? 1
-                : min(4, max(1, Int((width - 2 * sideInset + spacing) / (minimumTileWidth + spacing))))
-            let height = NSCollectionLayoutDimension.estimated(64)
-            let tileWidth = max(1, floor((width - 2 * sideInset - CGFloat(columns - 1) * spacing) / CGFloat(columns)))
-            let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .absolute(tileWidth), heightDimension: height))
-            let group = NSCollectionLayoutGroup.horizontal(
-                layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: height),
-                repeatingSubitem: item,
-                count: columns,
-            )
-            group.interItemSpacing = .fixed(spacing)
-            let section = NSCollectionLayoutSection(group: group)
-            section.contentInsets = .init(top: 8, leading: sideInset, bottom: 0, trailing: sideInset)
-            section.interGroupSpacing = 8
+            let section = Self.gridSection(in: environment)
             section.boundarySupplementaryItems = [NSCollectionLayoutBoundarySupplementaryItem(
                 layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .absolute(DiscoverCollectionFooter.height)),
                 elementKind: UICollectionView.elementKindSectionFooter,
@@ -38,6 +20,30 @@ final class DiscoverCollectionView: UICollectionView {
         alwaysBounceVertical = true
         allowsFocus = true
         register(DiscoverCollectionFooter.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionFooter, withReuseIdentifier: DiscoverCollectionFooter.reuseIdentifier)
+    }
+
+    /// Shared sizing for Discover destinations and the inline Search sections.
+    static func gridSection(in environment: NSCollectionLayoutEnvironment, bottomInset: CGFloat = 0) -> NSCollectionLayoutSection {
+        let sideInset: CGFloat = 16
+        let spacing: CGFloat = 12
+        let minimumTileWidth: CGFloat = 220
+        let width = environment.container.effectiveContentSize.width
+        let traits = environment.traitCollection
+        let columns = traits.preferredContentSizeCategory.isAccessibilityCategory ? 1
+            : min(4, max(1, Int((width - 2 * sideInset + spacing) / (minimumTileWidth + spacing))))
+        let height = NSCollectionLayoutDimension.estimated(64)
+        let tileWidth = max(1, floor((width - 2 * sideInset - CGFloat(columns - 1) * spacing) / CGFloat(columns)))
+        let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .absolute(tileWidth), heightDimension: height))
+        let group = NSCollectionLayoutGroup.horizontal(
+            layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: height),
+            repeatingSubitem: item,
+            count: columns,
+        )
+        group.interItemSpacing = .fixed(spacing)
+        let section = NSCollectionLayoutSection(group: group)
+        section.contentInsets = .init(top: 8, leading: sideInset, bottom: bottomInset, trailing: sideInset)
+        section.interGroupSpacing = 8
+        return section
     }
 
     @available(*, unavailable)
