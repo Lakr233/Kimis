@@ -90,7 +90,7 @@ final class TimelineFeedStatusView: UIView {
         } else {
             hasPendingContent = hasInitialContent && rows.order == TimelineFeedView.initialPatchOrder
         }
-        let hasContent = !rows.context.isEmpty || hasPendingContent
+        let hasCommittedRows = !rows.context.isEmpty
         let text: String?
         switch state {
         case .loading: text = nil
@@ -98,26 +98,26 @@ final class TimelineFeedStatusView: UIView {
         case .failed: text = NSLocalizedString("Could not load timeline", comment: "Timeline error state")
         case .noVisibleNotes, .content: text = NSLocalizedString("No visible posts", comment: "Timeline state when all available posts are filtered out")
         }
-        hasTerminalStatus = !hasContent && text != nil
+        // Pending content delays terminal status, but cannot replace the skeleton.
+        hasTerminalStatus = !hasCommittedRows && !hasPendingContent && text != nil
         if coversFirstFrame {
-            // Keep a single skeleton from cold loading through first layout.
-            // Cached launches never flash a skeleton in front of their snapshot.
-            skeleton.isHidden = hasInitialContent
+            // Cached and cold launches both keep the skeleton until the first-frame handoff.
+            skeleton.isHidden = false
             message.isHidden = true
             older.isHidden = true
             isHidden = false
             if hasTerminalStatus { onTerminalStatus?() }
             return
         }
-        if hasContent {
+        if hasCommittedRows {
             isHidden = true
             return
         }
-        older.isHidden = text == nil || !table.timeline.canLoadOlderFromEmptyFeed(throughPatch: rows.order)
+        older.isHidden = !hasTerminalStatus || !table.timeline.canLoadOlderFromEmptyFeed(throughPatch: rows.order)
         older.isEnabled = !table.timeline.updating
-        skeleton.isHidden = text != nil
+        skeleton.isHidden = hasTerminalStatus
         message.text = text
-        message.isHidden = text == nil
+        message.isHidden = !hasTerminalStatus
         isHidden = false
     }
 }

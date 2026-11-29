@@ -19,8 +19,9 @@ extension TimelineFeedView {
         Publishers.CombineLatest3(
             timeline.updateAvailable,
             $layoutWidth
-                .filter { $0 > 0 }
-                .removeDuplicates(),
+                // Deduplicate before filtering so W → 0 → W emits W again.
+                .removeDuplicates()
+                .filter { $0 > 0 },
             refreshCaller,
         )
         .debounce(for: .seconds(0.1), scheduler: _dataBuildQueue)
