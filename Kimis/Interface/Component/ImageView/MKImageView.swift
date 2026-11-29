@@ -13,11 +13,15 @@ class MKImageView: UIView, NoteRowImageConsumer {
         let url: String?
         let blurHash: String?
         let sensitive: Bool
+        let noteID: String?
+        let attachmentID: String?
 
-        init(url: String? = nil, blurHash: String? = nil, sensitive: Bool = false) {
+        init(url: String? = nil, blurHash: String? = nil, sensitive: Bool = false, noteID: String? = nil, attachmentID: String? = nil) {
             self.url = url
             self.blurHash = blurHash
             self.sensitive = sensitive
+            self.noteID = noteID
+            self.attachmentID = attachmentID
         }
 
         init(url: URL? = nil, blurHash: String? = nil, sensitive: Bool = false) {
@@ -49,6 +53,10 @@ class MKImageView: UIView, NoteRowImageConsumer {
     }
 
     let renderView: MKImageRenderView = .init()
+
+    var isPreviewAllowed: Bool {
+        !isHidden && currentRequest == requestedImage && renderView.isPreviewAllowed
+    }
 
     init(option: Option = .init()) {
         self.option = option
@@ -115,6 +123,7 @@ class MKImageView: UIView, NoteRowImageConsumer {
 
     func updateOptionBehavior() {
         if option.previewEnabled {
+            renderView.previewButton.accessibilityLabel = String(localized: "View Image")
             renderView.previewButton.addTarget(renderView, action: #selector(MKImageRenderView.preview), for: .touchUpInside)
         } else {
             renderView.previewButton.removeTarget(nil, action: nil, for: .allEvents)
@@ -133,9 +142,9 @@ class MKImageRenderView: UIView {
     private var ticket: UUID = .init()
     private var pendingURL: URL?
     private var isLoading = false
-    private var interactionButton: UIButton?
-
-    var imageData: Data?
+    private var imageURL: URL?
+    var onPreview: ((UIImage?) -> Void)?
+    var isPreviewAllowed: Bool { imageURL != nil && sensitiveButton.isHidden }
     let previewButton = UIButton()
     let sensitiveButton = SpoilerView()
 
@@ -143,6 +152,9 @@ class MKImageRenderView: UIView {
         super.init(frame: CGRect())
         clipsToBounds = true
         addSubviews([blurView, imageView, previewButton, sensitiveButton])
+        sensitiveButton.onVisibilityChange = { [weak self] revealed in
+            self?.previewButton.accessibilityElementsHidden = !revealed
+        }
         sensitiveButton.hide()
         UIView.performWithoutAnimation { configure(with: nil) }
     }
@@ -164,10 +176,10 @@ class MKImageRenderView: UIView {
         assert(Thread.isMainThread)
         cancelPendingLoad()
         ticket = UUID()
-        pendingURL = request?.url.flatMap { URL(string: $0) }
+        imageURL = request?.url.flatMap { URL(string: $0) }
+        pendingURL = imageURL
         imageView.image = nil
         backgroundColor = .systemGray6
-        imageData = nil
         blurView.setImage(withBlurHash: pendingURL == nil ? nil : request?.blurHash)
         if pendingURL != nil, request?.sensitive == true {
             sensitiveButton.show()
@@ -192,14 +204,7 @@ class MKImageRenderView: UIView {
         if let cache = SDImageCache.shared.imageFromMemoryCache(forKey: url.absoluteString) {
             pendingURL = nil
             imageView.image = cache
-            DispatchQueue.global().async { [weak self] in
-                let imageData = cache.sd_imageData()
-                withMainActor { [weak self] in
-                    guard let self, self.ticket == ticket else { return }
-                    self.imageData = imageData
-                    blurView.setImage(withBlurHash: nil)
-                }
-            }
+            blurView.setImage(withBlurHash: nil)
             return
         }
 
@@ -222,23 +227,29 @@ class MKImageRenderView: UIView {
 
     private func finalizeImageRequest(with image: UIImage, ticket: UUID) {
         DispatchQueue.global().async { [weak self] in
-            let imageData = image.sd_imageData() // because it may decode
             let thumbnail = image.decodeForDisplay()
             withMainActor { [weak self] in
                 guard let self, self.ticket == ticket, let thumbnail else { return }
                 imageView.image = thumbnail
-                self.imageData = imageData
                 blurView.setImage(withBlurHash: nil)
             }
         }
     }
 
     @objc func preview() {
-        guard let data = imageData else { return }
-        interactionButton?.backgroundColor = .gray.withAlphaComponent(0.5)
-        withUIKitAnimation { self.interactionButton?.backgroundColor = .clear }
-        let preview = ImagePreviewController()
-        preview.imageData = data
-        parentViewController?.present(preview, animated: true)
+        guard isPreviewAllowed, let url = imageURL, let controller = parentViewController else { return }
+        if let onPreview {
+            onPreview(imageView.image)
+            return
+        }
+        let preview = ImagePreviewController(
+            items: [.init(url: url)],
+            initialImage: imageView.image,
+            returnFocus: { [weak self] in
+                guard let self, self.window != nil, self.imageURL == url, self.isPreviewAllowed else { return nil }
+                return self.previewButton
+            },
+        )
+        controller.present(preview, animated: true)
     }
 }

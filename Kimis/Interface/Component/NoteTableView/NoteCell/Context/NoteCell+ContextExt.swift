@@ -26,7 +26,7 @@ extension NoteCell.Context {
     }
 
     static func createAttachmentElements(withNote note: Note) -> [NoteAttachmentView.Elemet] {
-        note.attachments.map { .init(with: $0) }
+        note.attachments.map { .init(with: $0, noteID: note.noteId, behindContentWarning: note.contentWarning != nil) }
     }
 
     static func createReactionStripElemetns(withNote note: Note, source: Source?) -> [ReactionStrip.ReactionElement] {

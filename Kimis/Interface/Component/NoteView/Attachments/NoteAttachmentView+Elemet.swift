@@ -9,6 +9,7 @@ import Foundation
 
 extension NoteAttachmentView {
     struct Elemet: Equatable, Hashable {
+        let noteID: String?
         let id: String
         let name: String
         let url: URL
@@ -18,7 +19,8 @@ extension NoteAttachmentView {
         let previewBlur: String?
         let sensitive: Bool
 
-        init(id: String, name: String, url: URL, contentType: String, contentSize: Int, previewSize: CGSize? = nil, previewBlur: String? = nil, sensitive: Bool) {
+        init(noteID: String? = nil, id: String, name: String, url: URL, contentType: String, contentSize: Int, previewSize: CGSize? = nil, previewBlur: String? = nil, sensitive: Bool) {
+            self.noteID = noteID
             self.id = id
             self.name = name
             self.url = url
@@ -29,7 +31,7 @@ extension NoteAttachmentView {
             self.sensitive = sensitive
         }
 
-        init(with attachment: Attachment) {
+        init(with attachment: Attachment, noteID: String? = nil, behindContentWarning: Bool = false) {
             var previewSize: CGSize?
             if let width = attachment.preferredWidth,
                let height = attachment.preferredHeight
@@ -37,6 +39,7 @@ extension NoteAttachmentView {
                 previewSize = .init(width: width, height: height)
             }
             self.init(
+                noteID: noteID,
                 id: attachment.attachId,
                 name: attachment.name,
                 url: attachment.url,
@@ -44,7 +47,7 @@ extension NoteAttachmentView {
                 contentSize: attachment.contentSize,
                 previewSize: previewSize,
                 previewBlur: attachment.previewBlurHash,
-                sensitive: attachment.isSensitive,
+                sensitive: attachment.isSensitive || (behindContentWarning && attachment.contentType.lowercased().hasPrefix("image/")),
             )
         }
     }

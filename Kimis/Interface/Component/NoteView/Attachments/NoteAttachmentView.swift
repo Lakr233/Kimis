@@ -107,6 +107,9 @@ class NoteAttachmentView: UIView {
         assert(views.count == snapshot.viewFrames.count)
         for idx in 0 ..< views.count {
             if let element = snapshot.elements[safe: idx] {
+                views[idx].imageView.renderView.onPreview = { [weak self] image in
+                    self?.presentGallery(from: idx, initialImage: image)
+                }
                 views[idx].element = element
                 views[idx].isHidden = false
             } else {
@@ -116,5 +119,32 @@ class NoteAttachmentView: UIView {
         moreLabel.text = "+\(snapshot.moreCount)"
         moreLabel.isHidden = snapshot.moreCount <= 0
         bringSubviewToFront(moreLabel)
+    }
+
+    private func presentGallery(from tapped: Int, initialImage: UIImage?) {
+        guard !isHidden, window != nil, let snapshot, let tile = views[safe: tapped],
+              let element = snapshot.elements[safe: tapped], tile.currentElement == element,
+              let controller = parentViewController else { return }
+
+        // Snapshot order is original post order, even if the grid shows only its
+        // first four tiles. Hidden/unbound spoilers are never given to the viewer.
+        let visibleImages = snapshot.elements.enumerated().filter { index, element in
+            guard element.contentType.lowercased().hasPrefix("image/") else { return false }
+            guard element.sensitive else { return true }
+            guard let sibling = views[safe: index], !sibling.isHidden, sibling.currentElement == element else { return false }
+            return sibling.imageView.isPreviewAllowed
+        }
+        guard let initialIndex = visibleImages.firstIndex(where: { $0.offset == tapped }) else { return }
+        let preview = ImagePreviewController(
+            items: visibleImages.map { .init(url: $0.element.url) },
+            startingAt: initialIndex,
+            initialImage: initialImage,
+            returnFocus: { [weak tile] in
+                guard let tile, tile.window != nil, !tile.isHidden, tile.currentElement == element,
+                      tile.imageView.isPreviewAllowed else { return nil }
+                return tile.imageView.renderView.previewButton
+            },
+        )
+        controller.present(preview, animated: true)
     }
 }

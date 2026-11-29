@@ -59,6 +59,9 @@ class SpoilerView: UIView {
         super.init(frame: frame)
 
         layer.masksToBounds = true
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = String(localized: "Reveal Image")
 
         addSubview(blurBackground)
         addSubview(emitterView)
@@ -117,23 +120,41 @@ class SpoilerView: UIView {
         emitterLayer.setValue(radius * -0.5, forKeyPath: "emitterBehaviors.fingerAttractor.falloff")
     }
 
-    var requestedHidden = false
+    var onVisibilityChange: ((Bool) -> Void)?
+
+    private var requestedHidden = false
+    private var revealID = UUID()
 
     @objc func tapped(_ gestureRecognizer: UITapGestureRecognizer) {
+        reveal(at: gestureRecognizer.location(in: self))
+    }
+
+    override func accessibilityActivate() -> Bool {
+        reveal(at: CGPoint(x: bounds.midX, y: bounds.midY))
+        return true
+    }
+
+    private func reveal(at position: CGPoint) {
         guard !requestedHidden else { return }
         requestedHidden = true
-        let position = gestureRecognizer.location(in: self)
+        let id = revealID
         emitterLayer.setValue(true, forKeyPath: "emitterBehaviors.fingerAttractor.enabled")
         emitterLayer.setValue(position, forKeyPath: "emitterBehaviors.fingerAttractor.position")
         // full animation is designed to end in 0.75
         withMainActor {
+            guard self.revealID == id else { return }
             self.createCircleMaskAnimation(forView: self, beginAt: position)
         }
         withMainActor(delay: 0.25) {
+            guard self.revealID == id else { return }
             UIView.animate(withDuration: 0.5, delay: 0, options: .curveEaseInOut) {
                 self.alpha = 0
             } completion: { _ in
+                guard self.revealID == id else { return }
                 self.hide()
+                if UIAccessibility.isVoiceOverRunning {
+                    UIAccessibility.post(notification: .layoutChanged, argument: nil)
+                }
                 self.emitterLayer.setValue(false, forKeyPath: "emitterBehaviors.fingerAttractor.enabled")
             }
         }
@@ -172,16 +193,23 @@ class SpoilerView: UIView {
     }
 
     func hide() {
+        revealID = UUID()
+        layer.mask = nil
         alpha = 0
         isHidden = true
+        onVisibilityChange?(true)
     }
 
     func show() {
+        revealID = UUID()
+        layer.removeAllAnimations()
+        layer.mask = nil
         UIView.performWithoutAnimation {
             alpha = 1
             isHidden = false
             requestedHidden = false
         }
+        onVisibilityChange?(false)
         emitterLayer.setValue(false, forKeyPath: "emitterBehaviors.fingerAttractor.enabled")
     }
 }

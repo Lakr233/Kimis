@@ -14,7 +14,7 @@ private let kDefaultPreviewIcon = UIImage(systemName: "doc.text.fill")
 extension NoteAttachmentView {
     class Preview: UIView {
         var element: NoteAttachmentView.Elemet? { didSet { updateElementPropertiesIfNeeded() } }
-        private var currentElement: NoteAttachmentView.Elemet?
+        private(set) var currentElement: NoteAttachmentView.Elemet?
 
         struct PreviewOption {
             var disableFilename: Bool = false
@@ -127,6 +127,8 @@ extension NoteAttachmentView {
                     url: element.url.absoluteString,
                     blurHash: element.previewBlur,
                     sensitive: element.sensitive && !previewOption.disableSensitiveMask,
+                    noteID: element.noteID,
+                    attachmentID: element.id,
                 ))
                 return
             }

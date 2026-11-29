@@ -292,7 +292,7 @@ private final class NoteInlineImageView: UIView {
         requestID = id
         let pending = SDWebImageManager.shared.loadImage(
             with: attachment.url,
-            options: [.scaleDownLargeImages],
+            options: [.scaleDownLargeImages, .queryMemoryData],
             context: [
                 .imageLoader: Self.downloader,
                 .cacheKeyFilter: Self.cacheKeyFilter,
@@ -335,9 +335,11 @@ private final class NoteInlineImageView: UIView {
             updatePresentation()
             (superview as? NoteBodyTextView)?.loadImagesInViewport()
         } else if let controller = parentViewController,
-                  let data = imageData ?? imageView.image?.sd_imageData() {
-            let preview = ImagePreviewController()
-            preview.imageData = data
+                  let image = imageView.image {
+            let preview = ImagePreviewController(
+                items: [.init(url: nil, image: image, data: imageData, alt: attachment.alt.isEmpty ? nil : attachment.alt)],
+                returnFocus: { [weak self] in self?.window != nil ? self?.button : nil },
+            )
             controller.present(preview, animated: true)
         }
     }
