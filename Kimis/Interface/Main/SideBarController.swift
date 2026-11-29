@@ -247,17 +247,14 @@ private class SideBarControlPanelView: UIView {
         if parent.contentController === controller {
             let lookup: UIViewController = parent.contentController
 
-            if let split = lookup as? LLSplitController,
-               let nav = split.leftController as? LLNavController
+            if let search = parent.activeSearch {
+                search.scrollToTop()
+            } else if let split = lookup as? LLSplitController,
+                      let nav = split.leftController as? LLNavController
             {
                 nav.associatedNavigationController.popToRootViewController(animated: true)
             } else if let nav = lookup as? LLNavController {
-                let navigation = nav.associatedNavigationController
-                if let search = navigation.topViewController as? SearchController {
-                    search.scrollToTop()
-                } else {
-                    navigation.popToRootViewController(animated: true)
-                }
+                nav.associatedNavigationController.popToRootViewController(animated: true)
             } else if let nav = lookup as? UINavigationController {
                 nav.popToRootViewController(animated: true)
             }
