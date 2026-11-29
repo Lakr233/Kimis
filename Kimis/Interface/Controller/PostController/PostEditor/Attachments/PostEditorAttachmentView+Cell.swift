@@ -37,7 +37,7 @@ extension PostEditorAttachmentView {
             preview.previewOption.disableVideoPreview = true
             preview.isUserInteractionEnabled = false
 
-            button.accessibilityLabel = L10n.text("Attachment")
+            button.accessibilityLabel = NSLocalizedString("Attachment", comment: "Accessibility label for a draft attachment")
             button.showsMenuAsPrimaryAction = true
             button.isEnabled = false
             contentView.addSubview(button)
@@ -109,13 +109,15 @@ extension PostEditorAttachmentView {
             let attachmentID = attachment.attachId
             let isSensitive = attachment.isSensitive
             let sensitivityAction = UIAction(
-                title: isSensitive ? "Unmark Sensitive" : "Mark Sensitive",
+                title: isSensitive
+                    ? NSLocalizedString("Unmark as Sensitive", comment: "Menu action to remove sensitive content flag from an attachment")
+                    : NSLocalizedString("Mark as Sensitive", comment: "Menu action to mark an attachment as sensitive content"),
                 image: UIImage(systemName: isSensitive ? "eye" : "eye.slash"),
             ) { [weak self, weak post] _ in
                 guard let self, let post, representedPost === post, self.attachment?.attachId == attachmentID else { return }
                 updateAttachment(isSensitive: !isSensitive)
             }
-            let deleteAction = UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak post] _ in
+            let deleteAction = UIAction(title: NSLocalizedString("Delete", comment: "Generic destructive delete action"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak post] _ in
                 guard let post else { return }
                 if post.attachments[safe: indexPath.row]?.attachId == attachmentID {
                     post.attachments.remove(at: indexPath.row)
@@ -131,7 +133,7 @@ extension PostEditorAttachmentView {
                   let post = representedPost,
                   let attachment
             else { return }
-            let alert = UIAlertController(title: "⏳", message: "Updating this attachment", preferredStyle: .alert)
+            let alert = UIAlertController(title: "⏳", message: NSLocalizedString("Updating attachment…", comment: "Progress alert message while updating an attachment"), preferredStyle: .alert)
             parentViewController?.present(alert, animated: true)
             DispatchQueue.global().async {
                 defer { withMainActor {

@@ -146,7 +146,7 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
         let element = OpenNoteAccessibilityElement(accessibilityContainer: self)
         element.isAccessibilityElement = true
         element.accessibilityTraits = .button
-        element.accessibilityLabel = L10n.text("Open Note")
+        element.accessibilityLabel = NSLocalizedString("Open Note", comment: "Accessibility action to open a note")
         element.activate = { [weak self] in self?.selectNote() ?? false }
         return element
     }()
@@ -267,7 +267,7 @@ private final class FooterRow: ListRowView {
     }
 
     func load(count: Int, updating: Bool) {
-        countLabel.text = count > 0 ? L10n.text("%d note(s)", count) : nil
+        countLabel.text = count > 0 ? String.localizedStringWithFormat(NSLocalizedString("%lld notes", comment: "Pluralized count of notes"), Int64(count)) : nil
         if count > 0, updating { progress.animate() } else { progress.stopAnimate() }
         setNeedsLayout()
     }
@@ -284,7 +284,7 @@ final class TimelineGapPresenter: NoteRowPresenter {
         spinner.color = .secondaryLabel
         spinner.hidesWhenStopped = true
         spinner.accessibilityIdentifier = "TimelineGapSpinner"
-        spinner.accessibilityLabel = L10n.text("Loading timeline")
+        spinner.accessibilityLabel = NSLocalizedString("Loading timeline", comment: "Accessibility label while the timeline loads")
         spinner.isAccessibilityElement = true
         container.addSubview(spinner)
     }

@@ -84,7 +84,7 @@ extension TextParser {
                     ],
                 ),
                 profile.isFollowed ? NSMutableAttributedString(
-                    string: "『 Follows You 』".noLineBreak(),
+                    string: "『 \(NSLocalizedString("Follows You", comment: "Profile badge indicating the user follows you")) 』".noLineBreak(),
                     attributes: [
                         .foregroundColor: color.secondary,
                         .font: getFont(size: size.base, weight: weight.base),
@@ -115,7 +115,7 @@ extension TextParser {
         while desc.contains("\n\n") {
             desc = desc.replacingOccurrences(of: "\n\n", with: "\n")
         }
-        if desc.isEmpty { desc = "This user did not provide a self introduction." }
+        if desc.isEmpty { desc = NSLocalizedString("This user hasn't added a bio yet.", comment: "Placeholder shown when a user has no profile bio") }
         let items: [NSMutableAttributedString] = [
             NSMutableAttributedString(string: "\(desc)"),
         ]
@@ -136,7 +136,7 @@ extension TextParser {
             desc = desc.replacingOccurrences(of: "\n\n", with: "\n")
         }
         if desc.isEmpty, profile.fields.isEmpty {
-            desc = "This user did not provide a self introduction."
+            desc = NSLocalizedString("This user hasn't added a bio yet.", comment: "Placeholder shown when a user has no profile bio")
         }
         var items: [NSMutableAttributedString] = [
             NSMutableAttributedString(string: "\(desc)"),
@@ -150,16 +150,31 @@ extension TextParser {
         // captions
         var captions = [NSMutableAttributedString]()
         captions += [
-            NSMutableAttributedString(string: "First Seen: \(compile(date: profile.createdAt))"),
+            NSMutableAttributedString(
+                string: String.localizedStringWithFormat(
+                    NSLocalizedString("Joined: %@", comment: "User profile metadata showing account registration date"),
+                    compile(date: profile.createdAt),
+                ),
+            ),
         ]
         if let birth = profile.birthday {
             captions += [
-                NSMutableAttributedString(string: "Born: \(birth)"),
+                NSMutableAttributedString(
+                    string: String.localizedStringWithFormat(
+                        NSLocalizedString("Birthday: %@", comment: "User profile metadata showing user's birthday"),
+                        birth,
+                    ),
+                ),
             ]
         }
         if let location = profile.location {
             captions += [
-                NSMutableAttributedString(string: "Location: \(location)"),
+                NSMutableAttributedString(
+                    string: String.localizedStringWithFormat(
+                        NSLocalizedString("Location: %@", comment: "User profile metadata showing user's location"),
+                        location,
+                    ),
+                ),
             ]
         }
         let captionPreflight = connect(strings: captions, separator: "\n")
@@ -179,11 +194,12 @@ extension TextParser {
     }
 
     func compilePreviewReasonForRenote(withUser user: User) -> NSMutableAttributedString {
-        let strings: [NSMutableAttributedString] = [
-            NSMutableAttributedString(string: "Renote By"),
-            NSMutableAttributedString(string: user.name),
-        ]
-        let ans = connect(strings: strings, separator: " ")
+        let ans = NSMutableAttributedString(
+            string: String.localizedStringWithFormat(
+                NSLocalizedString("Renoted by %@", comment: "Note header indicating who renoted the note; %@ is the user's display name"),
+                user.name,
+            ),
+        )
         ans.addAttributes([
             .font: getFont(size: size.hint, weight: weight.hint),
             .foregroundColor: color.secondary,
@@ -195,7 +211,10 @@ extension TextParser {
 
     func compilePreviewReasonForInstanceName(withUser user: User) -> NSMutableAttributedString? {
         guard let instanceName = user.instance?.name else { return nil }
-        let string = "From \(instanceName)".capitalized
+        let string = String.localizedStringWithFormat(
+            NSLocalizedString("From %@", comment: "Subtitle showing the name of a remote Misskey server"),
+            instanceName,
+        )
         let ans = NSMutableAttributedString(string: string)
         ans.addAttributes([
             .font: getFont(size: size.hint, weight: weight.hint),

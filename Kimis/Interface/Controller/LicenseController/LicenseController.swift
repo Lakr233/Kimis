@@ -12,7 +12,7 @@ class LicenseController: ViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = L10n.text("Licenses")
+        title = NSLocalizedString("Licenses", comment: "Settings row and screen title for bundled software licenses")
         navigationItem.largeTitleDisplayMode = .never
 
         if let url = Bundle.main.url(forResource: "LICENSE", withExtension: nil),
@@ -20,7 +20,7 @@ class LicenseController: ViewController {
         {
             textView.text = str
         } else {
-            textView.text = L10n.text("License file unavailable, check git repo for details.")
+            textView.text = NSLocalizedString("License file unavailable. See the GitHub repository for details.", comment: "Fallback message when the bundled LICENSE file cannot be read")
         }
 
         textView.textColor = .systemBlackAndWhite

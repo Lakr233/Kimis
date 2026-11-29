@@ -111,10 +111,10 @@ private final class TimelineTabButton: UIButton {
 extension TimelineSource.Endpoint {
     var timelineTabTitle: String {
         switch self {
-        case .home: L10n.text("Home")
-        case .local: L10n.text("Local")
-        case .hybrid: L10n.text("Hybrid")
-        case .global: L10n.text("Global")
+        case .home: NSLocalizedString("Home", comment: "Misskey Home timeline name and Home visibility option")
+        case .local: NSLocalizedString("Local", comment: "Misskey Local timeline name")
+        case .hybrid: NSLocalizedString("Social", comment: "Misskey Social (hybrid) timeline name combining Home and Local")
+        case .global: NSLocalizedString("Global", comment: "Misskey Global timeline name")
         }
     }
 }

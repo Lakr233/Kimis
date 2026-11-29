@@ -30,15 +30,15 @@ struct SearchResults {
 
         var title: String {
             switch self {
-            case .users: L10n.text("Users")
-            case .notes: L10n.text("Notes")
+            case .users: NSLocalizedString("Users", comment: "Navigation title for popular users list")
+            case .notes: NSLocalizedString("Notes", comment: "User profile segment tab for notes")
             }
         }
 
         var rowType: String {
             switch self {
-            case .users: L10n.text("User")
-            case .notes: L10n.text("Note")
+            case .users: NSLocalizedString("User", comment: "Search result kind for a user")
+            case .notes: NSLocalizedString("Note", comment: "")
             }
         }
 

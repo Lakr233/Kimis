@@ -27,16 +27,16 @@ extension NoteOperationStrip {
         shareItems.append(activityItemMetadata)
 
         let copyText = Activity(
-            title: L10n.text("Copy Text"),
+            title: NSLocalizedString("Copy Text", comment: "Share sheet action to copy note text"),
             image: UIImage(systemName: "doc.on.doc"),
         ) { _ in
             UIPasteboard.general.string = note.text
-            presentMessage(L10n.text("Copied"))
+            presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
         }
         shareActivities.append(copyText)
 
         let openInBrowser = Activity(
-            title: L10n.text("Open In Browser"),
+            title: NSLocalizedString("Open in Browser", comment: "Menu or share action to open note or profile in browser"),
             image: UIImage(systemName: "safari"),
         ) { _ in
             guard let url = source.notes.retain(noteId)?.url
@@ -46,20 +46,23 @@ extension NoteOperationStrip {
         }
         shareActivities.append(openInBrowser)
         let copyLink = Activity(
-            title: L10n.text("Copy Link"),
+            title: NSLocalizedString("Copy Link", comment: "Share sheet action to copy note URL"),
             image: UIImage(systemName: "doc.on.doc"),
         ) { _ in
             guard let url = source.notes.retain(noteId)?.url
                 ?? URL(string: "https://\(source.user.host)/notes/\(noteId)")
             else { return }
             UIPasteboard.general.string = url.absoluteString
-            presentMessage(L10n.text("Copied"))
+            presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
         }
         shareActivities.append(copyLink)
 
         if activityItemMetadata.url?.host?.lowercased() != source.user.host.lowercased() {
             let openInBrowserWithUserInstance = Activity(
-                title: L10n.text("Open In Browser (%@)", source.user.host),
+                title: String.localizedStringWithFormat(
+                    NSLocalizedString("Open in Browser (%@)", comment: "Share sheet action to open note on user's home server; %@ is the server hostname"),
+                    source.user.host,
+                ),
                 image: UIImage(systemName: "safari"),
             ) { _ in
                 guard let url = URL(string: "https://\(source.user.host)/notes/\(noteId)") else {
@@ -69,24 +72,30 @@ extension NoteOperationStrip {
             }
             shareActivities.append(openInBrowserWithUserInstance)
             let copyLinkWithUserInstance = Activity(
-                title: L10n.text("Copy Link (%@)", source.user.host),
+                title: String.localizedStringWithFormat(
+                    NSLocalizedString("Copy Link (%@)", comment: "Share sheet action to copy note URL on user's home server; %@ is the server hostname"),
+                    source.user.host,
+                ),
                 image: UIImage(systemName: "doc.on.doc"),
             ) { _ in
                 guard let url = URL(string: "https://\(source.user.host)/notes/\(noteId)") else {
                     return
                 }
                 UIPasteboard.general.string = url.absoluteString
-                presentMessage(L10n.text("Copied"))
+                presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
             }
             shareActivities.append(copyLinkWithUserInstance)
         }
 
         let copyUsername = Activity(
-            title: L10n.text("Copy Username (%@)", user.absoluteUsername),
+            title: String.localizedStringWithFormat(
+                NSLocalizedString("Copy Username (%@)", comment: "Share sheet action to copy author's handle; %@ is the @username"),
+                user.absoluteUsername,
+            ),
             image: UIImage(systemName: "doc.on.doc"),
         ) { _ in
             UIPasteboard.general.string = user.absoluteUsername
-            presentMessage(L10n.text("Copied"))
+            presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
         }
         shareActivities.append(copyUsername)
 

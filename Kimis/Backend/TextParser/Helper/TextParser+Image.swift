@@ -322,7 +322,7 @@ private final class NoteInlineImageView: UIView {
         let loaded = imageView.image != nil
         button.isHidden = revealed && !loaded
         label.isHidden = !revealed || loaded
-        let fallback = failed ? L10n.text("Unable to Load Data") : String(localized: "Loading Image…")
+        let fallback = failed ? NSLocalizedString("Unable to load data", comment: "Error toast when image preview data cannot be loaded") : String(localized: "Loading Image…")
         label.text = attachment.alt.isEmpty ? fallback : "\(attachment.alt)\n\(fallback)"
         let reveal = String(localized: "Reveal Image")
         button.setTitle(revealed ? nil : reveal, for: .normal)

@@ -16,7 +16,7 @@ class HashtagTrendController: ViewController {
 
     init() {
         super.init(nibName: nil, bundle: nil)
-        title = L10n.text("Trending")
+        title = NSLocalizedString("Trending", comment: "Navigation title and section header for trending content")
     }
 
     @available(*, unavailable)
@@ -49,7 +49,7 @@ class HashtagTrendController: ViewController {
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { [weak self] in
             self?.source?.trending.populateTrending()
-            presentMessage(L10n.text("Trending Hashtag Updated"))
+            presentMessage(NSLocalizedString("Trending Hashtags Updated", comment: "Toast shown after refreshing trending hashtags"))
         }
     }
 }

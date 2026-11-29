@@ -51,18 +51,18 @@ class SearchController: ViewController {
 
     private lazy var shortcuts: [Shortcut] = {
         var entries: [Shortcut] = [
-            .init(title: L10n.text("Trending"), icon: "number", destination: {
+            .init(title: NSLocalizedString("Trending", comment: "Navigation title and section header for trending content"), icon: "number", destination: {
                 let controller = HashtagTrendController()
                 controller.usesReadableContentWidth = true
                 return controller
             }),
-            .init(title: L10n.text("Popular Users"), icon: "person.2", destination: { [showsBookmarks] in
+            .init(title: NSLocalizedString("Popular Users", comment: "Discover row for popular users"), icon: "person.2", destination: { [showsBookmarks] in
                 if showsBookmarks { return SmallUsersListController() }
                 return LargeUsersListController()
             }),
         ]
         if showsBookmarks {
-            entries.append(.init(title: L10n.text("Bookmark"), icon: "bookmark", destination: { BookmarkController() }))
+            entries.append(.init(title: NSLocalizedString("Favorites", comment: "Discover row and screen title for favorited notes"), icon: "bookmark", destination: { BookmarkController() }))
         }
         return entries
     }()
@@ -71,7 +71,7 @@ class SearchController: ViewController {
         self.showsBookmarks = showsBookmarks
         self.serviceForSource = serviceForSource
         super.init(nibName: nil, bundle: nil)
-        title = L10n.text("Search")
+        title = NSLocalizedString("Search", comment: "Navigation title for the Search screen")
     }
 
     @available(*, unavailable)
@@ -107,7 +107,7 @@ class SearchController: ViewController {
         view.backgroundColor = .systemBackground
         view.tintColor = .accent
         searchBar.searchBarStyle = .minimal
-        searchBar.placeholder = L10n.text("Search notes or users")
+        searchBar.placeholder = NSLocalizedString("Search notes or users", comment: "Placeholder for the beta search field")
         searchBar.searchTextField.accessibilityLabel = searchBar.placeholder
         searchBar.searchTextField.accessibilityIdentifier = "search.input"
         searchBar.searchTextField.font = .preferredFont(forTextStyle: .body)
@@ -121,7 +121,7 @@ class SearchController: ViewController {
         searchBar.searchTextField.addTarget(self, action: #selector(editingChanged), for: .editingChanged)
 
         scopeBar.addTarget(self, action: #selector(scopeChanged), for: .valueChanged)
-        scopeBar.accessibilityLabel = L10n.text("Search scope")
+        scopeBar.accessibilityLabel = NSLocalizedString("Search scope", comment: "Accessibility label for the search filter control")
         scopeBar.accessibilityIdentifier = "search.scope"
         scopeBar.isHidden = true
         let top = UIStackView(arrangedSubviews: [searchBar, scopeBar])
@@ -436,7 +436,7 @@ class SearchController: ViewController {
             scopes = options
             scopeBar.removeAllSegments()
             for (index, scope) in scopes.enumerated() {
-                scopeBar.insertSegment(withTitle: scope?.title ?? L10n.text("All"), at: index, animated: false)
+                scopeBar.insertSegment(withTitle: scope?.title ?? NSLocalizedString("All", comment: "Search scope for all results"), at: index, animated: false)
             }
         }
         scopeBar.isHidden = options.isEmpty
@@ -446,8 +446,8 @@ class SearchController: ViewController {
     private func resultSections(_ results: SearchResults) -> [Section] {
         if deferRemoteLookup(results) {
             return [.init(rows: [
-                .message(L10n.text("Submit to look up this account.")),
-                .action(L10n.text("View all results"), { [weak self] in self?.submit() }),
+                .message(NSLocalizedString("Submit to look up this account.", comment: "Prompt for exact account lookup in search")),
+                .action(NSLocalizedString("View all results", comment: "Search action to open the full set of results"), { [weak self] in self?.submit() }),
             ])]
         }
         var content: [Section] = []
@@ -463,21 +463,21 @@ class SearchController: ViewController {
             case .unsupported:
                 let message: String
                 if kind == .notes {
-                    message = L10n.text("This server doesn’t support searching for notes.")
+                    message = NSLocalizedString("This server doesn’t support searching for notes.", comment: "Search message for servers without note search")
                 } else if results.handle != nil {
-                    message = L10n.text("This server doesn’t support exact account lookup.")
+                    message = NSLocalizedString("This server doesn’t support exact account lookup.", comment: "Search message for servers without account lookup")
                 } else {
-                    message = L10n.text("This server doesn’t support searching for users. Try an exact @username or @username@host.")
+                    message = NSLocalizedString("This server doesn’t support searching for users. Try an exact @username or @username@host.", comment: "Search message for servers without user search")
                 }
                 notices.append(.message(message))
             case .failed where jobs[kind] == nil:
                 let failure: [Row] = [
-                    .message(kind == .users ? L10n.text("User search failed.") : L10n.text("Note search failed.")),
-                    .action(L10n.text("Retry"), { [weak self] in self?.request(kind) }),
+                    .message(kind == .users ? NSLocalizedString("User search failed.", comment: "Error shown when searching for users fails") : NSLocalizedString("Note search failed.", comment: "Error shown when searching for notes fails")),
+                    .action(NSLocalizedString("Retry", comment: "Button to retry loading a failed request"), { [weak self] in self?.request(kind) }),
                 ]
                 if hits.isEmpty { notices += failure } else { rows += failure }
             case .ready where isSubmitted && group.hasMore && jobs[kind] == nil:
-                rows.append(.action(L10n.text("Load more"), { [weak self] in self?.request(kind) }))
+                rows.append(.action(NSLocalizedString("Load More", comment: "Footer button to load more Drive files"), { [weak self] in self?.request(kind) }))
             default: break
             }
             if !rows.isEmpty { content.append(Section(title: kind.title, rows: rows)) }
@@ -485,10 +485,10 @@ class SearchController: ViewController {
         if groups.contains(where: { $0.status == .ready }),
            groups.allSatisfy({ $0.hits.isEmpty && $0.status == .ready })
         {
-            notices.append(.message(L10n.text("No matching results")))
+            notices.append(.message(NSLocalizedString("No matching results", comment: "Empty search results state")))
         }
         if !isSubmitted, !content.isEmpty || groups.contains(where: { $0.status != .pending }) {
-            notices.append(.action(L10n.text("View all results"), { [weak self] in self?.submit() }))
+            notices.append(.action(NSLocalizedString("View all results", comment: "Search action to open the full set of results"), { [weak self] in self?.submit() }))
         }
         if !notices.isEmpty { content.append(.init(rows: notices)) }
         return content
@@ -556,7 +556,7 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
             let cell = UITableViewCell()
             cell.selectionStyle = .none
             cell.isAccessibilityElement = true
-            cell.accessibilityLabel = L10n.text("Searching")
+            cell.accessibilityLabel = NSLocalizedString("Searching", comment: "Accessibility label for the search loading state")
             let spinner = UIActivityIndicatorView(style: .medium)
             spinner.startAnimating()
             cell.accessoryView = spinner

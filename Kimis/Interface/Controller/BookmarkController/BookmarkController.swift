@@ -11,7 +11,7 @@ import UIKit
 class BookmarkController: ViewController {
     init() {
         super.init(nibName: nil, bundle: nil)
-        title = L10n.text("Bookmark")
+        title = NSLocalizedString("Favorites", comment: "Discover row and screen title for favorited notes")
     }
 
     @available(*, unavailable)

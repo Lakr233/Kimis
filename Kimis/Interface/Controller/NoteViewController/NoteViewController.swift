@@ -126,7 +126,7 @@ class NoteViewController: ViewController, RouterDatable {
             DispatchQueue.global().async {
                 let updated = self.source?.req.requestNote(withID: self.noteId) != nil
                 if !updated {
-                    presentError(L10n.text("Unable to load this note"))
+                    presentError(NSLocalizedString("Unable to load this note", comment: "Error toast when fetching note details fails"))
                 }
             }
         } else if canFetch {
@@ -137,7 +137,7 @@ class NoteViewController: ViewController, RouterDatable {
                 }
             }
         } else {
-            presentError(L10n.text("Broken Note Data"))
+            presentError(NSLocalizedString("Unable to load note data", comment: "Error toast when note data is missing or corrupted"))
         }
     }
 

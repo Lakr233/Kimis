@@ -10,7 +10,7 @@ import UIKit
 
 extension NoteOperationStrip {
     func configureMoreButton() {
-        moreButton.accessibilityLabel = L10n.text("More")
+        moreButton.accessibilityLabel = NSLocalizedString("More", comment: "Accessibility label for more actions")
         moreButton.isEnabled = false
         moreButton.showsMenuAsPrimaryAction = true
         // UIKit keeps the menu anchored to the visible button while the state loads.
@@ -38,11 +38,11 @@ extension NoteOperationStrip {
         var actions = [[UIAction]]()
         if noteState.isFavorited {
             actions.append([
-                UIAction(title: L10n.text("Remove Favorited"), image: .init(systemName: "trash")) { [weak self] _ in
+                UIAction(title: NSLocalizedString("Remove from Favorites", comment: "Note menu action to unfavorite a note"), image: .init(systemName: "trash")) { [weak self] _ in
                     guard let self, noteId == note.noteId, self.source === source,
                           let controller = moreButton.parentViewController
                     else { return }
-                    let alert = UIAlertController(title: "⏳", message: L10n.text("Sending Request"), preferredStyle: .alert)
+                    let alert = UIAlertController(title: "⏳", message: NSLocalizedString("Sending request…", comment: "Progress alert while sending an API request"), preferredStyle: .alert)
                     DispatchQueue.global().async {
                         defer { withMainActor {
                             alert.dismiss(animated: true)
@@ -54,11 +54,11 @@ extension NoteOperationStrip {
             ])
         } else {
             actions.append([
-                UIAction(title: L10n.text("Add Favorite"), image: .init(systemName: "star")) { [weak self] _ in
+                UIAction(title: NSLocalizedString("Add to Favorites", comment: "Note menu action to favorite a note"), image: .init(systemName: "star")) { [weak self] _ in
                     guard let self, noteId == note.noteId, self.source === source,
                           let controller = moreButton.parentViewController
                     else { return }
-                    let alert = UIAlertController(title: "⏳", message: L10n.text("Sending Request"), preferredStyle: .alert)
+                    let alert = UIAlertController(title: "⏳", message: NSLocalizedString("Sending request…", comment: "Progress alert while sending an API request"), preferredStyle: .alert)
                     DispatchQueue.global().async {
                         defer { withMainActor {
                             alert.dismiss(animated: true)
@@ -71,14 +71,14 @@ extension NoteOperationStrip {
         }
         if note.userId != source.user.userId {
             actions.append([
-                UIAction(title: L10n.text("Report Abuse"), image: .init(systemName: "exclamationmark.bubble"), attributes: .destructive) { [weak self] _ in
+                UIAction(title: NSLocalizedString("Report Abuse", comment: "Note menu action to report an abusive note"), image: .init(systemName: "exclamationmark.bubble"), attributes: .destructive) { [weak self] _ in
                     guard let self, noteId == note.noteId, self.source === source,
                           let controller = moreButton.parentViewController
                     else { return }
-                    let alert = UIAlertController(title: "⚠️", message: L10n.text("Are you sure you want to report this note?"), preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: L10n.text("Report"), style: .destructive, handler: { [weak controller] _ in
+                    let alert = UIAlertController(title: "⚠️", message: NSLocalizedString("Are you sure you want to report this note?", comment: "Confirmation prompt before reporting a note"), preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Report", comment: "Action to report a user or note"), style: .destructive, handler: { [weak controller] _ in
                         alert.dismiss(animated: true) {
-                            let alert = UIAlertController(title: "⏳", message: L10n.text("Sending Request"), preferredStyle: .alert)
+                            let alert = UIAlertController(title: "⏳", message: NSLocalizedString("Sending request…", comment: "Progress alert while sending an API request"), preferredStyle: .alert)
                             DispatchQueue.global().async {
                                 defer { withMainActor {
                                     alert.dismiss(animated: true)
@@ -88,25 +88,25 @@ extension NoteOperationStrip {
                             controller?.present(alert, animated: true)
                         }
                     }))
-                    alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel))
                     controller.present(alert, animated: true)
                 },
             ])
         }
         if note.userId == source.user.userId {
             actions.append([
-                UIAction(title: L10n.text("Delete"), image: .init(systemName: "trash"), attributes: .destructive) { [weak self] _ in
+                UIAction(title: NSLocalizedString("Delete", comment: "Generic destructive delete action"), image: .init(systemName: "trash"), attributes: .destructive) { [weak self] _ in
                     guard let self, noteId == note.noteId, self.source === source,
                           let controller = moreButton.parentViewController
                     else { return }
                     let alert = UIAlertController(
                         title: "⚠️",
-                        message: L10n.text("Are you sure you want to delete this note? All reply or renote with/within this note will also be deleted."),
+                        message: NSLocalizedString("Are you sure you want to delete this note? Replies and renotes associated with it will also be deleted.", comment: "Confirmation prompt before deleting a note"),
                         preferredStyle: .alert,
                     )
-                    alert.addAction(UIAlertAction(title: L10n.text("Delete"), style: .destructive, handler: { [weak controller] _ in
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Delete", comment: "Generic destructive delete action"), style: .destructive, handler: { [weak controller] _ in
                         alert.dismiss(animated: true) {
-                            let alert = UIAlertController(title: "⏳", message: L10n.text("Sending Request"), preferredStyle: .alert)
+                            let alert = UIAlertController(title: "⏳", message: NSLocalizedString("Sending request…", comment: "Progress alert while sending an API request"), preferredStyle: .alert)
                             DispatchQueue.global().async {
                                 defer { withMainActor {
                                     alert.dismiss(animated: true)
@@ -116,7 +116,7 @@ extension NoteOperationStrip {
                             controller?.present(alert, animated: true)
                         }
                     }))
-                    alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel))
                     controller.present(alert, animated: true)
                 },
             ])

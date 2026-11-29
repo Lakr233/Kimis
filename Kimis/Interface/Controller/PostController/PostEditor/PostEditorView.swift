@@ -9,7 +9,9 @@ import Combine
 import Source
 import UIKit
 
-private let kDefaultPlaceholderText = "How's it going?"
+private var kDefaultPlaceholderText: String {
+    NSLocalizedString("How's it going?", comment: "Default placeholder text in the note composer")
+}
 
 class PostEditorView: UIView, UITextViewDelegate {
     weak var source: Source? = Account.shared.source

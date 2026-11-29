@@ -23,7 +23,7 @@ class UsersListController: ViewController {
     init() {
         super.init(nibName: nil, bundle: nil)
 
-        title = L10n.text("Users")
+        title = NSLocalizedString("Users", comment: "Navigation title for popular users list")
 
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in

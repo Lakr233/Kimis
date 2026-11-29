@@ -70,7 +70,7 @@ extension TrendingList {
         }
 
         func load(tag: String, usersCount: Int, onSelect: @escaping () -> Void) {
-            let users = L10n.text("%d user(s)", usersCount)
+            let users = String.localizedStringWithFormat(NSLocalizedString("%lld users", comment: "Pluralized count of users"), Int64(usersCount))
             title.text = tag
             subtitle.text = users
             accessibilityLabel = tag
@@ -128,7 +128,7 @@ extension TrendingList {
         }
 
         func load(count: Int, updating: Bool) {
-            label.text = count > 0 ? L10n.text("%d trending hashtag(s)", count) : L10n.text("No Trending Data")
+            label.text = count > 0 ? String.localizedStringWithFormat(NSLocalizedString("%lld trending hashtags", comment: "Pluralized footer count of trending hashtags"), Int64(count)) : NSLocalizedString("No Trending Hashtags", comment: "Empty state footer when there are no trending hashtags")
             if updating {
                 progress.animate()
             } else {

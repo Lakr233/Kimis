@@ -103,7 +103,7 @@ extension NoteTableView: UITableViewDelegate, UITableViewDataSource {
         ) as? FooterCountView else {
             return nil
         }
-        footer.set(title: count > 0 ? L10n.text("%d note(s)", count) : L10n.text("🥲 Nothing Here"))
+        footer.set(title: count > 0 ? String.localizedStringWithFormat(NSLocalizedString("%lld notes", comment: "Pluralized count of notes"), Int64(count)) : NSLocalizedString("Nothing Here", comment: "Empty state footer when a list has no items"))
         return footer
     }
 

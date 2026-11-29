@@ -30,7 +30,7 @@ final class SettingController: ViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = L10n.text("Settings")
+        title = NSLocalizedString("Settings", comment: "Navigation title for the Settings screen")
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .close,
@@ -77,61 +77,61 @@ final class SettingController: ViewController {
 
     private func updateRows() {
         sections = [
-            Section(title: L10n.text("Account"), rows: [
-                copyRow(L10n.text("Account"), value: source?.user.absoluteUsername),
-                copyRow(L10n.text("User ID"), value: source?.user.userId),
-                Row(title: L10n.text("Sign Out"), kind: .destructive) { [weak self] in
+            Section(title: NSLocalizedString("Account", comment: "Settings section title for account info"), rows: [
+                copyRow(NSLocalizedString("Account", comment: "Settings section title for account info"), value: source?.user.absoluteUsername),
+                copyRow(NSLocalizedString("User ID", comment: "Settings row containing the account ID"), value: source?.user.userId),
+                Row(title: NSLocalizedString("Sign Out", comment: "Button to sign out of the current account"), kind: .destructive) { [weak self] in
                     self?.confirmSignOut()
                 },
             ]),
-            Section(title: L10n.text("Server"), rows: [
-                copyRow(L10n.text("Server"), value: source?.instance.name),
-                copyRow(L10n.text("Server Version"), value: source?.instance.version),
-                Row(title: L10n.text("Contact Admin")) { [weak self] in
+            Section(title: NSLocalizedString("Server", comment: "Settings section title for Misskey server info"), rows: [
+                copyRow(NSLocalizedString("Server", comment: "Settings section title for Misskey server info"), value: source?.instance.name),
+                copyRow(NSLocalizedString("Server Version", comment: "Settings row containing the server software version"), value: source?.instance.version),
+                Row(title: NSLocalizedString("Contact Admin", comment: "Settings action to email the server administrator")) { [weak self] in
                     guard let email = self?.source?.instance.maintainerEmail,
                           email.isValidEmail,
                           let url = URL(string: "mailto:\(email)")
                     else {
-                        presentError(L10n.text("Not available on this instance"))
+                        presentError(NSLocalizedString("Not available on this server", comment: "Error toast when maintainer email or policy URL is missing on the server"))
                         return
                     }
                     UIApplication.shared.open(url)
                 },
-                Row(title: L10n.text("Rules")) { [weak self] in
+                Row(title: NSLocalizedString("Rules", comment: "Settings action to open server rules")) { [weak self] in
                     guard let str = self?.source?.instance.tosUrl,
                           let url = URL(string: str),
                           url.scheme?.lowercased().hasPrefix("http") == true
                     else {
-                        presentError(L10n.text("Not available on this instance"))
+                        presentError(NSLocalizedString("Not available on this server", comment: "Error toast when maintainer email or policy URL is missing on the server"))
                         return
                     }
                     UIApplication.shared.open(url)
                 },
-                Row(title: L10n.text("Refresh Server Info")) { [weak self] in
+                Row(title: NSLocalizedString("Refresh Server Info", comment: "Settings action to refresh cached server metadata")) { [weak self] in
                     guard let source = self?.source else { return }
-                    presentMessage(L10n.text("Updating Instance Metadata"))
+                    presentMessage(NSLocalizedString("Updating Server Metadata…", comment: "Status toast while refreshing Misskey server metadata"))
                     DispatchQueue.global().async {
                         source.populateInstanceInfo(forceUpdate: true)
-                        presentMessage(L10n.text("Instance Metadata Updated"))
+                        presentMessage(NSLocalizedString("Server Metadata Updated", comment: "Status toast after refreshing Misskey server metadata"))
                     }
                 },
             ]),
-            Section(title: L10n.text("Storage"), rows: [
-                Row(title: L10n.text("Clear Cache")) {
+            Section(title: NSLocalizedString("Storage", comment: "Settings section for local storage"), rows: [
+                Row(title: NSLocalizedString("Clear Cache", comment: "Settings row to clear cached images and temporary files")) {
                     SDImageCache.shared.clearMemory()
                     SDImageCache.shared.clearDisk()
                     try? FileManager.default.removeItem(at: temporaryDirectory)
                     try? FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
-                    presentMessage(L10n.text("Cache Cleared"))
+                    presentMessage(NSLocalizedString("Cache Cleared", comment: "Status toast shown after clearing cache"))
                 },
             ]),
-            Section(title: L10n.text("About"), rows: [
-                copyRow(L10n.text("App Version"), value: appVersion),
-                Row(title: L10n.text("Licenses"), kind: .disclosure) { [weak self] in
+            Section(title: NSLocalizedString("About", comment: "Settings section for app information"), rows: [
+                copyRow(NSLocalizedString("App Version", comment: "Settings row containing the app version"), value: appVersion),
+                Row(title: NSLocalizedString("Licenses", comment: "Settings row and screen title for bundled software licenses"), kind: .disclosure) { [weak self] in
                     self?.navigationController?.pushViewController(LicenseController(), animated: true)
                 },
-                Row(title: L10n.text("Source Code")) { UIApplication.shared.open(sourceUrl) },
-                Row(title: L10n.text("Report Issue")) { UIApplication.shared.open(issueUrl) },
+                Row(title: NSLocalizedString("Source Code", comment: "Settings row to open Kimis GitHub repository")) { UIApplication.shared.open(sourceUrl) },
+                Row(title: NSLocalizedString("Report a Problem", comment: "Settings row to open GitHub issues page")) { UIApplication.shared.open(issueUrl) },
             ]),
         ]
         tableView.reloadData()
@@ -139,18 +139,18 @@ final class SettingController: ViewController {
 
     private func copyRow(_ title: String, value: String?) -> Row {
         guard let value, !value.isEmpty else {
-            return Row(title: title, value: L10n.text("Unknown"), kind: .value)
+            return Row(title: title, value: NSLocalizedString("Unknown", comment: "Fallback label when a value is unknown"), kind: .value)
         }
         return Row(title: title, value: value, kind: .value) {
             UIPasteboard.general.string = value
-            presentMessage(L10n.text("Copied"))
+            presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
         }
     }
 
     private func confirmSignOut() {
-        let title = L10n.text("Sign Out")
-        let alert = UIAlertController(title: title, message: L10n.text("Are you sure you want to sign out?"), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+        let title = NSLocalizedString("Sign Out", comment: "Button to sign out of the current account")
+        let alert = UIAlertController(title: title, message: NSLocalizedString("Are you sure you want to sign out?", comment: "Confirmation alert before signing out"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel))
         alert.addAction(UIAlertAction(title: title, style: .destructive) { [weak self] _ in
             guard let presenter = self?.navigationController?.presentingViewController else { return }
             // The root can present login after the settings sheet has cleared.
@@ -221,7 +221,7 @@ extension SettingController: UITableViewDelegate, UITableViewDataSource {
         cell.isAccessibilityElement = true
         cell.accessibilityLabel = row.title
         cell.accessibilityValue = row.value
-        cell.accessibilityHint = row.kind == .value && row.action != nil ? L10n.text("Copies to the clipboard") : nil
+        cell.accessibilityHint = row.kind == .value && row.action != nil ? NSLocalizedString("Copies to the clipboard", comment: "Accessibility hint for copyable settings rows") : nil
         cell.accessibilityTraits = row.action == nil ? .staticText : .button
         return cell
     }

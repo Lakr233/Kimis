@@ -30,7 +30,7 @@ extension ImagePreviewController {
                     return
                 }
                 guard written else {
-                    self.showExportResult(L10n.text("Unable to Load Data"))
+                    self.showExportResult(NSLocalizedString("Unable to load data", comment: "Error toast when image preview data cannot be loaded"))
                     return
                 }
                 if save {

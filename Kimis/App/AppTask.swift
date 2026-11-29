@@ -58,7 +58,7 @@ private extension AppTask {
             if actor.isEmpty || notification.type == .chatRoomInvitationReceived {
                 content.title = notification.type.title
             } else {
-                content.title = "\(actor) · \(notification.type.title)"
+                content.title = notification.type.pushTitle(userName: actor)
             }
             content.body = notification.notePreview(in: source, parser: parser, forBanner: true).string
             content.sound = .default

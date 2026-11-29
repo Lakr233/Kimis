@@ -302,7 +302,7 @@ private extension SideBarControlPanelView {
             let imageView = UIImageView(image: image)
             imageView.contentMode = .scaleAspectFit
             self.init(target: nil, displayingView: imageView, action: action)
-            button.accessibilityLabel = L10n.text("Settings")
+            button.accessibilityLabel = NSLocalizedString("Settings", comment: "Navigation title for the Settings screen")
         }
 
         init(

@@ -91,7 +91,7 @@ class MisskeySafariController: ViewController, WKNavigationDelegate {
             make.height.equalTo(2)
         }
         navigationItem.rightBarButtonItems = [
-            .init(title: L10n.text("Done"), style: .done, target: self, action: #selector(doneTapped)),
+            .init(title: NSLocalizedString("Done", comment: "Generic done button"), style: .done, target: self, action: #selector(doneTapped)),
         ]
     }
 

@@ -35,31 +35,92 @@ extension RemoteNotification.Kind {
 
     var title: String {
         switch self {
-        case .note: "New note"
-        case .follow: "Followed you"
-        case .mention: "Mentioned you"
-        case .reply: "Replied to you"
-        case .renote: "Forward your note"
-        case .quote: "Quote"
-        case .reaction: "Reacted with you"
-        case .pollVote: "Voted a poll"
-        case .pollEnded: "Poll ended"
-        case .receiveFollowRequest: "You have a follow request"
-        case .followRequestAccepted: "Your follow request was accepted"
-        case .groupInvited: "You are invited"
-        case .app: "Application Message"
-        case .scheduledNotePosted: "Scheduled note has been posted"
-        case .scheduledNotePostFailed: "Failed to post scheduled note"
-        case .roleAssigned: "Role given"
-        case .chatRoomInvitationReceived: "You have been invited to a chat room"
-        case .achievementEarned: "Achievement unlocked"
-        case .exportCompleted: "Export completed"
-        case .login: "Someone logged in"
-        case .createToken: "An access token has been created"
-        case .test: "Test notification"
-        case .groupedReaction: "Reactions to your note"
-        case .groupedRenote: "Renotes of your note"
-        case .unknown: "Notification"
+        case .note: NSLocalizedString("New note", comment: "In-app notification subtitle for this Misskey event")
+        case .follow: NSLocalizedString("Followed you", comment: "In-app notification subtitle when a user followed you")
+        case .mention: NSLocalizedString("Mentioned you", comment: "In-app notification subtitle when a user mentioned you")
+        case .reply: NSLocalizedString("Replied to you", comment: "In-app notification subtitle when a user replied to your note")
+        case .renote: NSLocalizedString("Renoted your note", comment: "In-app notification subtitle when a user renoted your note")
+        case .quote: NSLocalizedString("Quoted your note", comment: "In-app notification subtitle when a user quoted your note")
+        case .reaction: NSLocalizedString("Reacted to your note", comment: "In-app notification subtitle when a user reacted to your note")
+        case .pollVote: NSLocalizedString("Voted in your poll", comment: "In-app notification subtitle when a user voted in your poll")
+        case .pollEnded: NSLocalizedString("Poll ended", comment: "Notification title when a poll has ended")
+        case .receiveFollowRequest: NSLocalizedString("Sent you a follow request", comment: "In-app notification subtitle when a user sent a follow request")
+        case .followRequestAccepted: NSLocalizedString("Accepted your follow request", comment: "In-app notification subtitle when a user accepted your follow request")
+        case .groupInvited: NSLocalizedString("Invited you to a group", comment: "In-app notification subtitle when a user invited you to a group")
+        case .app: NSLocalizedString("App Notification", comment: "Notification title for a third-party app notification")
+        case .scheduledNotePosted: NSLocalizedString("Scheduled note has been posted", comment: "In-app notification subtitle for this Misskey event")
+        case .scheduledNotePostFailed: NSLocalizedString("Failed to post scheduled note", comment: "In-app notification subtitle for this Misskey event")
+        case .roleAssigned: NSLocalizedString("Role given", comment: "In-app notification subtitle for this Misskey event")
+        case .chatRoomInvitationReceived: NSLocalizedString("You have been invited to a chat room", comment: "In-app notification subtitle for this Misskey event")
+        case .achievementEarned: NSLocalizedString("Achievement unlocked", comment: "In-app notification subtitle for this Misskey event")
+        case .exportCompleted: NSLocalizedString("Export completed", comment: "In-app notification subtitle for this Misskey event")
+        case .login: NSLocalizedString("Someone logged in", comment: "In-app notification subtitle for this Misskey event")
+        case .createToken: NSLocalizedString("An access token has been created", comment: "In-app notification subtitle for this Misskey event")
+        case .test: NSLocalizedString("Test notification", comment: "In-app notification subtitle for this Misskey event")
+        case .groupedReaction: NSLocalizedString("Reactions to your note", comment: "In-app notification subtitle for this Misskey event")
+        case .groupedRenote: NSLocalizedString("Renotes of your note", comment: "In-app notification subtitle for this Misskey event")
+        case .unknown: NSLocalizedString("Unknown Notification", comment: "In-app notification subtitle for this Misskey event")
+        }
+    }
+
+    func pushTitle(userName: String) -> String {
+        switch self {
+        case .follow:
+            String.localizedStringWithFormat(
+                NSLocalizedString("%@ followed you", comment: "Push notification title; %@ is the user's display name"),
+                userName,
+            )
+        case .mention:
+            String.localizedStringWithFormat(
+                NSLocalizedString("%@ mentioned you", comment: "Push notification title; %@ is the user's display name"),
+                userName,
+            )
+        case .reply:
+            String.localizedStringWithFormat(
+                NSLocalizedString("%@ replied to you", comment: "Push notification title; %@ is the user's display name"),
+                userName,
+            )
+        case .renote:
+            String.localizedStringWithFormat(
+                NSLocalizedString("%@ renoted your note", comment: "Push notification title; %@ is the user's display name"),
+                userName,
+            )
+        case .quote:
+            String.localizedStringWithFormat(
+                NSLocalizedString("%@ quoted your note", comment: "Push notification title; %@ is the user's display name"),
+                userName,
+            )
+        case .reaction:
+            String.localizedStringWithFormat(
+                NSLocalizedString("%@ reacted to your note", comment: "Push notification title; %@ is the user's display name"),
+                userName,
+            )
+        case .pollVote:
+            String.localizedStringWithFormat(
+                NSLocalizedString("%@ voted in your poll", comment: "Push notification title; %@ is the user's display name"),
+                userName,
+            )
+        case .receiveFollowRequest:
+            String.localizedStringWithFormat(
+                NSLocalizedString("%@ sent you a follow request", comment: "Push notification title; %@ is the user's display name"),
+                userName,
+            )
+        case .followRequestAccepted:
+            String.localizedStringWithFormat(
+                NSLocalizedString("%@ accepted your follow request", comment: "Push notification title; %@ is the user's display name"),
+                userName,
+            )
+        case .groupInvited:
+            String.localizedStringWithFormat(
+                NSLocalizedString("%@ invited you to a group", comment: "Push notification title; %@ is the user's display name"),
+                userName,
+            )
+        default:
+            String.localizedStringWithFormat(
+                NSLocalizedString("%@ · %@", comment: "Notification title for an event without a dedicated actor format; first %@ is the display name, second %@ is the event title"),
+                userName,
+                title,
+            )
         }
     }
 }

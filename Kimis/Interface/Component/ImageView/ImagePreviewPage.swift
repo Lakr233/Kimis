@@ -60,9 +60,9 @@ final class ImagePreviewPage: UIView, UIScrollViewDelegate {
         configuration.baseForegroundColor = .white
         configuration.image = UIImage(systemName: "arrow.clockwise")
         configuration.imagePadding = 8
-        configuration.title = L10n.text("Retry")
+        configuration.title = NSLocalizedString("Retry", comment: "Button to retry loading a failed request")
         retry.configuration = configuration
-        retry.accessibilityHint = L10n.text("Unable to Load Data")
+        retry.accessibilityHint = NSLocalizedString("Unable to load data", comment: "Error toast when image preview data cannot be loaded")
         retry.isHidden = true
         retry.addTarget(self, action: #selector(loadIfNeeded), for: .touchUpInside)
         addSubview(retry)

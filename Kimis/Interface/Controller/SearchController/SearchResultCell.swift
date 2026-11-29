@@ -51,9 +51,9 @@ final class SearchResultCell: UITableViewCell {
         name.text = hit.name
         if hit.hasContentWarning {
             if let warning = hit.subtitle, !warning.isEmpty {
-                subtitle.text = L10n.text("Content warning: %@", warning)
+                subtitle.text = String.localizedStringWithFormat(NSLocalizedString("Content warning: %@", comment: "Search result preview for a note with a content warning; %@ is the warning"), warning)
             } else {
-                subtitle.text = L10n.text("Content hidden")
+                subtitle.text = NSLocalizedString("Content hidden", comment: "Placeholder for hidden note content")
             }
         } else {
             subtitle.text = hit.subtitle

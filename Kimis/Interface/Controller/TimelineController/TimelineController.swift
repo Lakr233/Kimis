@@ -41,7 +41,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
 
     init() {
         super.init(nibName: nil, bundle: nil)
-        title = L10n.text("Timeline")
+        title = NSLocalizedString("Timeline", comment: "Navigation title for the Timeline screen")
     }
 
     @available(*, unavailable)
@@ -109,7 +109,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
             make.height.equalTo(1 / max(traitCollection.displayScale, 1))
         }
 
-        emptyLabel.text = L10n.text("No data")
+        emptyLabel.text = NSLocalizedString("No data", comment: "Empty timeline state")
         emptyLabel.font = .preferredFont(forTextStyle: .body)
         emptyLabel.adjustsFontForContentSizeCategory = true
         emptyLabel.textColor = .secondaryLabel

@@ -70,7 +70,7 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
             image: .fluent(.settings_filled),
             tag: 4,
         )
-        settingsItemController.tabBarItem.accessibilityLabel = L10n.text("Settings")
+        settingsItemController.tabBarItem.accessibilityLabel = NSLocalizedString("Settings", comment: "Navigation title for the Settings screen")
         viewControllers = [
             // idx: 0
             Self.createTabPage(
@@ -325,11 +325,11 @@ private final class ClosedDuoRail: UIView {
     init(items: [UITabBarItem?]) {
         super.init(frame: .zero)
         let labels = [
-            L10n.text("Timeline"),
-            L10n.text("Discover"),
+            NSLocalizedString("Timeline", comment: "Navigation title for the Timeline screen"),
+            NSLocalizedString("Discover", comment: "Navigation title for the Discover screen"),
             String(localized: "Profile"),
-            L10n.text("Notification"),
-            L10n.text("Settings"),
+            NSLocalizedString("Notifications", comment: "Navigation title for the Notifications screen"),
+            NSLocalizedString("Settings", comment: "Navigation title for the Settings screen"),
         ]
 
         addSubview(capsule)
@@ -434,7 +434,7 @@ private final class ClosedDuoRail: UIView {
     func setUnreadCount(_ count: Int) {
         badge.isHidden = count <= 0
         badge.text = count > 99 ? "99+" : count.formatted()
-        let unreadValue: String? = count > 0 ? L10n.text("%d notification(s)", count) : nil
+        let unreadValue: String? = count > 0 ? String.localizedStringWithFormat(NSLocalizedString("%lld notifications", comment: "Pluralized footer count of notifications"), Int64(count)) : nil
         buttons[safe: Self.notificationIndex]?.accessibilityValue = unreadValue
         setNeedsLayout()
     }

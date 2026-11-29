@@ -16,7 +16,7 @@ class NotificationController: ViewController {
 
     init() {
         super.init(nibName: nil, bundle: nil)
-        title = L10n.text("Notification")
+        title = NSLocalizedString("Notifications", comment: "Navigation title for the Notifications screen")
     }
 
     @available(*, unavailable)
@@ -76,6 +76,6 @@ class NotificationController: ViewController {
 extension NotificationController {
     @objc func markNewestAsRead() {
         source?.notifications.readAll()
-        presentMessage(L10n.text("Marked All Read"))
+        presentMessage(NSLocalizedString("Marked All as Read", comment: "Toast shown after marking all notifications as read"))
     }
 }

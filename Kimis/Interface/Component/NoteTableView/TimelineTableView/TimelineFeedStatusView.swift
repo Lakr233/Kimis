@@ -25,7 +25,7 @@ final class TimelineFeedStatusView: UIView {
         message.textAlignment = .center
         message.numberOfLines = 0
         var configuration = UIButton.Configuration.tinted()
-        configuration.title = L10n.text("Load Older Posts")
+        configuration.title = NSLocalizedString("Load Older Posts", comment: "Button to load older posts in the timeline")
         older.configuration = configuration
         older.titleLabel?.adjustsFontForContentSizeCategory = true
         older.accessibilityIdentifier = "TimelineLoadOlderPosts"
@@ -86,9 +86,9 @@ final class TimelineFeedStatusView: UIView {
         let text: String?
         switch state {
         case .loading: text = nil
-        case .empty: text = L10n.text("No data")
-        case .failed: text = L10n.text("Could not load timeline")
-        case .noVisibleNotes, .content: text = L10n.text("No visible posts")
+        case .empty: text = NSLocalizedString("No data", comment: "Empty timeline state")
+        case .failed: text = NSLocalizedString("Could not load timeline", comment: "Timeline error state")
+        case .noVisibleNotes, .content: text = NSLocalizedString("No visible posts", comment: "Timeline state when all available posts are filtered out")
         }
         older.isHidden = text == nil || !table.timeline.canLoadOlderFromEmptyFeed(throughPatch: rows.order)
         older.isEnabled = !table.timeline.updating
@@ -105,7 +105,7 @@ private final class TimelineLoadingSkeleton: UIView {
         isOpaque = false
         contentMode = .redraw
         isAccessibilityElement = true
-        accessibilityLabel = L10n.text("Loading timeline")
+        accessibilityLabel = NSLocalizedString("Loading timeline", comment: "Accessibility label while the timeline loads")
         accessibilityTraits = .staticText
     }
 

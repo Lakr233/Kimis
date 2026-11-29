@@ -13,7 +13,7 @@ extension NoteCell {
         required init(frame: CGRect) {
             super.init(frame: frame)
             icon.image = .fluent(.arrow_maximize_vertical_filled)
-            label.text = L10n.text("Expend Collapsed Replies")
+            label.text = NSLocalizedString("Expand Collapsed Replies", comment: "Button to expand collapsed replies in a note thread")
         }
 
         override func layoutSubviews() {

@@ -88,7 +88,7 @@ extension PostEditorPollView {
             selectionTypeButton.imageView?.contentMode = .scaleAspectFit
             selectionTypeButton.imageView?.tintColor = .accent
             selectionTypeButton.backgroundColor = .accent.withAlphaComponent(0.1)
-            selectionTypeButton.accessibilityLabel = L10n.text("Poll Type")
+            selectionTypeButton.accessibilityLabel = NSLocalizedString("Poll Type", comment: "Accessibility label for the poll type menu")
             selectionTypeButton.showsMenuAsPrimaryAction = true
             selectionTypeButton.isEnabled = false
 
@@ -102,7 +102,7 @@ extension PostEditorPollView {
             dateButton.titleLabel?.font = .systemFont(ofSize: 16)
             dateButton.titleEdgeInsets = .init(horizontal: 8, vertical: 0)
             dateButton.setTitleColor(.accent, for: .normal)
-            dateButton.accessibilityLabel = L10n.text("Poll Duration")
+            dateButton.accessibilityLabel = NSLocalizedString("Poll Duration", comment: "Accessibility label for the poll duration menu")
             dateButton.showsMenuAsPrimaryAction = true
             dateButton.isEnabled = false
         }
@@ -145,19 +145,19 @@ extension PostEditorPollView {
             guard let post else { return }
             if post.poll?.multiple ?? false {
                 selectionTypeButton.setImage(UIImage(systemName: "list.bullet"), for: .normal)
-                selectionTypeButton.accessibilityValue = L10n.text("Multiple Choice")
+                selectionTypeButton.accessibilityValue = NSLocalizedString("Multiple Choice", comment: "Poll type allowing multiple selections")
             } else {
                 selectionTypeButton.setImage(UIImage(systemName: "1.circle"), for: .normal)
-                selectionTypeButton.accessibilityValue = L10n.text("Single Choice")
+                selectionTypeButton.accessibilityValue = NSLocalizedString("Single Choice", comment: "Poll type allowing a single selection")
             }
             let dateTitle: String
             if let date = post.poll?.expiresAt {
                 let formatter = DateComponentsFormatter()
                 formatter.unitsStyle = .abbreviated
                 formatter.allowedUnits = [.day, .hour, .minute]
-                dateTitle = formatter.string(from: date.timeIntervalSinceNow) ?? L10n.text("Unknown")
+                dateTitle = formatter.string(from: date.timeIntervalSinceNow) ?? NSLocalizedString("Unknown", comment: "Fallback label when a value is unknown")
             } else {
-                dateTitle = L10n.text("Long Term")
+                dateTitle = NSLocalizedString("No Expiration", comment: "Poll duration label when a poll never expires")
             }
             dateButton.setTitle(dateTitle, for: .normal)
             dateButton.accessibilityValue = dateTitle
@@ -169,17 +169,17 @@ extension PostEditorPollView {
                 if post.poll?.choices.count ?? 0 < 10 {
                     post.poll?.choices.append("")
                 } else {
-                    presentError(L10n.text("Can not add more"))
+                    presentError(NSLocalizedString("Cannot add more choices", comment: "Error toast when reaching the maximum number of poll choices"))
                 }
             }
         }
 
         private func makeSelectionTypeMenu(for post: Post) -> UIMenu {
             UIMenu(children: [
-                UIAction(title: L10n.text("Single Choice"), image: UIImage(systemName: "1.circle")) { [weak post] _ in
+                UIAction(title: NSLocalizedString("Single Choice", comment: "Poll type allowing a single selection"), image: UIImage(systemName: "1.circle")) { [weak post] _ in
                     post?.poll?.multiple = false
                 },
-                UIAction(title: L10n.text("Multiple Choice"), image: UIImage(systemName: "list.bullet")) { [weak post] _ in
+                UIAction(title: NSLocalizedString("Multiple Choice", comment: "Poll type allowing multiple selections"), image: UIImage(systemName: "list.bullet")) { [weak post] _ in
                     post?.poll?.multiple = true
                 },
             ])
@@ -209,11 +209,11 @@ extension PostEditorPollView {
 
             var describe: String {
                 let interval = rawValue
-                if interval <= 0 { return L10n.text("Long Term") }
+                if interval <= 0 { return NSLocalizedString("No Expiration", comment: "Poll duration label when a poll never expires") }
                 let formatter = DateComponentsFormatter()
                 formatter.unitsStyle = .abbreviated
                 formatter.allowedUnits = [.day, .hour, .minute]
-                return formatter.string(from: TimeInterval(interval)) ?? L10n.text("Unknown")
+                return formatter.string(from: TimeInterval(interval)) ?? NSLocalizedString("Unknown", comment: "Fallback label when a value is unknown")
             }
         }
     }
