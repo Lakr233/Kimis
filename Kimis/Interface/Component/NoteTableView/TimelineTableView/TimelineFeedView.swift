@@ -38,6 +38,8 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     let _dataBuildQueue = DispatchQueue(label: "wiki.qaq.note.table.builder")
     let timeline: TimelineSource
     let pullToRefresh = UIRefreshControl()
+    private var pullRefreshID: UUID?
+    private var awaitingRefreshPatch: Int?
     private(set) var isActive = false
     private(set) var allowsRowImages = false
     private var canPageDuringScroll = false
@@ -120,7 +122,10 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { gapAttempts.removeAll() }
+        if window == nil {
+            gapAttempts.removeAll()
+            finishPullRefresh()
+        }
         scheduleGapCheck()
     }
 
@@ -183,8 +188,12 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         isActive = active
         canPageDuringScroll = false
         scrollView.scrollsToTop = active
-        if active { prepareStoredViewport() }
-        else { gapAttempts.removeAll() }
+        if active {
+            prepareStoredViewport()
+        } else {
+            gapAttempts.removeAll()
+            finishPullRefresh()
+        }
         refreshGapSpinners()
         scheduleGapCheck()
     }
@@ -307,12 +316,29 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     }
 
     @objc private func refreshControlValueChanged() {
+        guard isActive, window != nil else { finishPullRefresh(); return }
+        guard pullRefreshID == nil else { return }
         gapAttempts.removeAll()
-        timeline.requestUpdate(direction: .newer)
-        withMainActor(delay: 1) { [weak self] in
-            self?.pullToRefresh.endRefreshing()
-            self?.scheduleGapCheck()
+        let id = UUID()
+        pullRefreshID = id
+        timeline.requestRefresh { [weak self] order in
+            // An offscreen request may still update its feed's cache, but it
+            // cannot end a later pull after switching tabs or layouts.
+            guard let self, pullRefreshID == id else { return }
+            if let order, patchResult.order < order {
+                awaitingRefreshPatch = order
+            } else {
+                finishPullRefresh()
+            }
         }
+    }
+
+    private func finishPullRefresh() {
+        pullRefreshID = nil
+        awaitingRefreshPatch = nil
+        guard pullToRefresh.isRefreshing else { return }
+        pullToRefresh.endRefreshing()
+        scheduleGapCheck()
     }
 
     private var gapViewport: CGRect? {
@@ -528,6 +554,11 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         renderedContentSizeCategory = contentSizeCategory
         restorePendingViewport()
         if isActive { rememberViewport() }
+        // Both list backends have applied the rows and restored the reading
+        // anchor here. A deferred render must not dismiss the refresh control.
+        if let order = awaitingRefreshPatch, patchResult.order >= order {
+            finishPullRefresh()
+        }
         scheduleGapCheck()
     }
 

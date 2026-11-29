@@ -5,6 +5,13 @@ public extension TimelineSource {
         enqueueUpdate(direction: direction, intent: .explicit)
     }
 
+    /// Refresh the newest posts. Completion runs on main, including when the
+    /// request is rejected or cancelled. A non-nil order must still be rendered
+    /// by the caller; nil means this request produced no timeline patch.
+    func requestRefresh(completion: @escaping @MainActor (Int?) -> Void) {
+        enqueueUpdate(direction: .newer, intent: .explicit, refreshCompletion: completion)
+    }
+
     /// Page only from the snapshot committed by the visible feed.
     func requestOlderPage(throughPatch: Int, whileActive: @escaping @MainActor () -> Bool) {
         enqueueUpdate(direction: .older, intent: .explicit, throughPatch: throughPatch, shouldStart: whileActive)
@@ -61,10 +68,14 @@ public extension TimelineSource {
         throughPatch: Int? = nil,
         userInitiated: Bool = false,
         shouldStart: (@MainActor () -> Bool)? = nil,
+        refreshCompletion: (@MainActor (Int?) -> Void)? = nil,
     ) {
         guard !Thread.isMainThread else {
             DispatchQueue.global().async {
-                self.enqueueUpdate(direction: direction, intent: intent, throughPatch: throughPatch, userInitiated: userInitiated, shouldStart: shouldStart)
+                self.enqueueUpdate(
+                    direction: direction, intent: intent, throughPatch: throughPatch, userInitiated: userInitiated,
+                    shouldStart: shouldStart, refreshCompletion: refreshCompletion,
+                )
             }
             return
         }
@@ -76,7 +87,10 @@ public extension TimelineSource {
             fetcherSenderLock.lock()
         }
         defer { fetcherSenderLock.unlock() }
-        guard ctx?.availableTimelineEndpoints.contains(endpoint) == true else { return }
+        guard ctx?.availableTimelineEndpoints.contains(endpoint) == true else {
+            if let refreshCompletion { DispatchQueue.main.async { refreshCompletion(nil) } }
+            return
+        }
         if intent == .explicit, direction == .newer {
             // Supersede background/tail work, but don't throw away a reader's gap fill.
             for case let fetcher as Fetcher in fetcherQueue.operations where fetcher.gapID == nil {
@@ -89,7 +103,8 @@ public extension TimelineSource {
         }
         if direction == .newer { hasRequestedInitialUpdate = true }
         fetcherQueue.addOperation(Fetcher(
-            timelineSource: self, direction: direction, throughPatch: throughPatch, userInitiated: userInitiated, shouldStart: shouldStart,
+            timelineSource: self, direction: direction, throughPatch: throughPatch, userInitiated: userInitiated,
+            shouldStart: shouldStart, refreshCompletion: refreshCompletion,
         ))
     }
 }
@@ -104,6 +119,12 @@ extension TimelineSource {
         private let userInitiated: Bool
         private let shouldStart: (@MainActor () -> Bool)?
         private let gapCompletion: (@MainActor (Int?) -> Void)?
+        private let refreshReceipt: RefreshReceipt?
+
+        private final class RefreshReceipt: @unchecked Sendable {
+            // Written only in main(), then read once after the operation finishes.
+            var patchOrder: Int?
+        }
 
         init(
             timelineSource: TimelineSource,
@@ -113,6 +134,7 @@ extension TimelineSource {
             userInitiated: Bool = false,
             shouldStart: (@MainActor () -> Bool)? = nil,
             gapCompletion: (@MainActor (Int?) -> Void)? = nil,
+            refreshCompletion: (@MainActor (Int?) -> Void)? = nil,
         ) {
             self.timelineSource = timelineSource
             self.direction = direction
@@ -121,7 +143,16 @@ extension TimelineSource {
             self.userInitiated = userInitiated
             self.shouldStart = shouldStart
             self.gapCompletion = gapCompletion
+            let receipt = refreshCompletion.map { _ in RefreshReceipt() }
+            refreshReceipt = receipt
             super.init()
+            if let refreshCompletion, let receipt {
+                // Operation can skip main() when cancelled while still enqueued.
+                completionBlock = {
+                    let order = receipt.patchOrder
+                    DispatchQueue.main.async { refreshCompletion(order) }
+                }
+            }
         }
 
         override func main() {
@@ -166,6 +197,9 @@ extension TimelineSource {
                 defer { timeline.updating = false }
                 timeline.publishLatestFetchState(.loading)
                 let outcome = refresh(toward: coverage.segments.first ?? [], represented: represented, timeline: timeline, ctx: ctx)
+                // Even if superseded just after committing, wait for the patch
+                // this operation actually published, not the next fetch's state.
+                if case let .content(order) = outcome { refreshReceipt?.patchOrder = order }
                 if !isCancelled { timeline.publishLatestFetchState(outcome) }
             }
         }
