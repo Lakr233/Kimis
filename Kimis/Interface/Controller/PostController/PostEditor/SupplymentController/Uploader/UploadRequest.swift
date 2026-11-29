@@ -29,23 +29,19 @@ extension AttachUploadController {
             return .pending
         }
 
-        var error: String? {
-            didSet { updated.send(true) }
-        }
-
-        var progress: Double = 0 {
-            didSet { updated.send(true) }
-        }
-
-        var attachment: Attachment? {
-            didSet { updated.send(true) }
-        }
+        private(set) var error: String?
+        private(set) var progress: Double = 0
+        private(set) var attachment: Attachment?
 
         var completed: Bool { attachment?.attachId != nil }
 
         let updated = CurrentValueSubject<Bool, Never>(true)
 
-        var associatedUrlTask: URLSessionDataTask?
+        // Main-queue state. An attempt exists from scheduling through completion,
+        // even while waiting for a semaphore or preparing the upload body.
+        private var activeAttempt: UUID?
+        private var associatedUrlTask: URLSessionDataTask?
+        private var canceled = false
 
         init(assetFile: URL, progress: Double = 0, attachment: Attachment? = nil) {
             self.assetFile = assetFile
@@ -68,41 +64,73 @@ extension AttachUploadController {
 
 extension AttachUploadController.UploadRequest {
     func startUploading(sem: DispatchSemaphore? = nil) {
-        guard let source else { return }
-
-        guard !completed, associatedUrlTask == nil else {
-            print("[*] \(#function) already completed or task exists, skip start request")
-            return
+        withMainActor {
+            self.scheduleUpload(sem: sem)
         }
+    }
+
+    private func scheduleUpload(sem: DispatchSemaphore?) {
+        guard let source, !completed, activeAttempt == nil else { return }
+        // Cancellation may beat the controller's background batch scheduling.
+        // A manual retry (without the batch semaphore) can still start a new attempt.
+        guard !canceled || sem == nil else { return }
+
+        let attempt = UUID()
+        activeAttempt = attempt
         let url = assetFile
         error = nil
         progress = 0
-        print("[*] \(#function) \(url) \(status) \(progress)")
+        updated.send(true)
 
         DispatchQueue.global().async {
             sem?.wait()
             defer { sem?.signal() }
+            guard DispatchQueue.main.sync(execute: { self.activeAttempt == attempt }) else { return }
 
             var preparationError: String?
             let attachment = source.req.requestDriveFileCreate(asset: url, onPreparationError: { message in
                 preparationError = message
             }, setTask: { task in
-                self.associatedUrlTask = task
+                // The network layer resumes the task as soon as this callback returns.
+                DispatchQueue.main.sync {
+                    if self.activeAttempt == attempt {
+                        self.associatedUrlTask = task
+                    } else {
+                        task.cancel()
+                    }
+                }
             }, setProgress: { progress in
-                self.progress = progress
+                withMainActor {
+                    guard self.activeAttempt == attempt else { return }
+                    self.progress = progress
+                    self.updated.send(true)
+                }
             })
             withMainActor {
+                guard self.activeAttempt == attempt else { return }
+                self.activeAttempt = nil
                 self.associatedUrlTask = nil
                 self.progress = attachment == nil ? 0 : 1
                 self.attachment = attachment
                 self.error = attachment == nil ? preparationError ?? "" : nil
                 if let preparationError { presentError(preparationError) }
+                self.updated.send(true)
             }
         }
     }
 
     func cancelUpload() {
-        if let task = associatedUrlTask { task.cancel() }
+        if Thread.isMainThread {
+            cancelOnMain()
+        } else {
+            DispatchQueue.main.sync { self.cancelOnMain() }
+        }
+    }
+
+    private func cancelOnMain() {
+        canceled = true
+        activeAttempt = nil
+        associatedUrlTask?.cancel()
         associatedUrlTask = nil
     }
 }
