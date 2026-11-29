@@ -9,12 +9,11 @@ import Foundation
 import UIKit
 
 extension TextParser {
-    func compileDateFooter(withDate date: Date) -> NSMutableAttributedString {
+    func formatDateFooter(withDate date: Date) -> String {
         var dateStrings = [String]()
         do {
             let timeFmt = DateFormatter()
             timeFmt.timeStyle = .short
-            timeFmt.string(from: date)
             dateStrings.append(timeFmt.string(from: date))
         }
         do {
@@ -24,7 +23,11 @@ extension TextParser {
             dateStrings.append(dayFmt.string(from: date))
         }
         do { dateStrings.append(compileDateRelative(date: date)) }
-        let preflight = NSMutableAttributedString(string: dateStrings.joined(separator: " - "))
+        return dateStrings.joined(separator: " - ")
+    }
+
+    func compileDateFooter(withDate date: Date) -> NSMutableAttributedString {
+        let preflight = NSMutableAttributedString(string: formatDateFooter(withDate: date))
         preflight.addAttributes([
             .font: getFont(size: size.foot, weight: weight.foot),
         ], range: preflight.full)

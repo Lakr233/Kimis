@@ -53,7 +53,11 @@ class NoteTableView: TableView {
 
         NoteCell.registeringCells(for: self)
 
-        register(FooterCountView.self, forHeaderFooterViewReuseIdentifier: FooterCountView.identifier)
+        if option.showsFocalNoteTimestamp {
+            register(NoteTimestampFooterView.self, forHeaderFooterViewReuseIdentifier: NoteTimestampFooterView.identifier)
+        } else {
+            register(FooterCountView.self, forHeaderFooterViewReuseIdentifier: FooterCountView.identifier)
+        }
 
         prepareFooter()
         preparePublisher()

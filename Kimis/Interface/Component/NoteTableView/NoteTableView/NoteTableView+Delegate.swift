@@ -86,28 +86,30 @@ extension NoteTableView: UITableViewDelegate, UITableViewDataSource {
     }
 
     func tableView(_: UITableView, viewForFooterInSection _: Int) -> UIView? {
-        let title: String
         if option.showsFocalNoteTimestamp {
-            guard let date = focalNoteDate else { return nil }
-            title = TextParser().compileDateFooter(withDate: date).string
-        } else {
-            let count = itemCount
-            guard count > 0 || showsEmptyFooter else { return nil }
-            title = count > 0 ? L10n.text("%d note(s)", count) : L10n.text("🥲 Nothing Here")
+            guard let date = focalNoteDate,
+                  let footer = dequeueReusableHeaderFooterView(
+                      withIdentifier: NoteTimestampFooterView.identifier,
+                  ) as? NoteTimestampFooterView
+            else { return nil }
+            footer.set(date: date)
+            return footer
         }
+
+        let count = itemCount
+        guard count > 0 || showsEmptyFooter else { return nil }
         guard let footer = dequeueReusableHeaderFooterView(
             withIdentifier: FooterCountView.identifier,
         ) as? FooterCountView else {
             return nil
         }
-        footer.label.numberOfLines = option.showsFocalNoteTimestamp ? 0 : 1
-        footer.set(title: title)
+        footer.set(title: count > 0 ? L10n.text("%d note(s)", count) : L10n.text("🥲 Nothing Here"))
         return footer
     }
 
     func tableView(_: UITableView, heightForFooterInSection _: Int) -> CGFloat {
         if option.showsFocalNoteTimestamp {
-            return focalNoteDate == nil ? .leastNormalMagnitude : FooterCountView.footerHeight
+            return focalNoteDate == nil ? .leastNormalMagnitude : UITableView.automaticDimension
         }
         if !showsEmptyFooter, !context.contains(where: { !$0.kind.isSupplymentKind }) {
             return .leastNormalMagnitude
@@ -116,6 +118,7 @@ extension NoteTableView: UITableViewDelegate, UITableViewDataSource {
     }
 
     func tableView(_ tableView: UITableView, estimatedHeightForFooterInSection section: Int) -> CGFloat {
-        self.tableView(tableView, heightForFooterInSection: section)
+        let height = self.tableView(tableView, heightForFooterInSection: section)
+        return height == UITableView.automaticDimension ? NoteTimestampFooterView.minimumHeight : height
     }
 }
