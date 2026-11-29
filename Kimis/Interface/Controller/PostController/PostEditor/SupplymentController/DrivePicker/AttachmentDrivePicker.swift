@@ -30,7 +30,6 @@ class AttachmentDrivePicker: ViewController {
     @Published private(set) var loading = false
     let collectionView: UICollectionView
     let refreshControl = UIRefreshControl()
-    let indicator: UIActivityIndicatorView = .init(frame: .zero)
 
     init(post: Post) {
         self.post = post
@@ -55,18 +54,6 @@ class AttachmentDrivePicker: ViewController {
             forSupplementaryViewOfKind: UICollectionView.elementKindSectionFooter,
             withReuseIdentifier: LoadMoreFooterButton.cellId,
         )
-
-        $loading
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] output in
-                if output {
-                    self?.indicator.startAnimating()
-                } else {
-                    self?.indicator.stopAnimating()
-                }
-            }
-            .store(in: &cancellable)
     }
 
     @available(*, unavailable)
@@ -92,15 +79,12 @@ class AttachmentDrivePicker: ViewController {
                 action: #selector(cancelButtonTapped),
             ),
         ]
-        navigationItem.rightBarButtonItems = [
-            .init(
-                title: L10n.text("Done"),
-                style: .done,
-                target: self,
-                action: #selector(doneButtonTapped),
-            ),
-            .init(customView: indicator),
-        ]
+        navigationItem.rightBarButtonItem = .init(
+            title: L10n.text("Done"),
+            style: .done,
+            target: self,
+            action: #selector(doneButtonTapped),
+        )
     }
 
     func updateTitle() {

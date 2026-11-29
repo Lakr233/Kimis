@@ -15,10 +15,12 @@ extension AttachmentDrivePicker {
 
         private var thumbnailURL: URL?
         private var originalURL: URL?
+        private var isImage = false
         private var thumbnailLoad: SDWebImageCombinedOperation?
         private var ticket = UUID()
         private let thumbnailView = UIImageView()
         private let iconView = UIImageView()
+        private let thumbnailIndicator = UIActivityIndicatorView(style: .medium)
         private let label = UILabel()
 
         let selectionHint: UIImageView = {
@@ -51,7 +53,9 @@ extension AttachmentDrivePicker {
             label.minimumScaleFactor = 0.5
             label.adjustsFontSizeToFitWidth = true
             label.textColor = .accent
-            contentView.addSubviews([iconView, label, thumbnailView, sensitiveHint, selectionHint])
+            contentView.addSubviews([iconView, label, thumbnailIndicator, thumbnailView, sensitiveHint, selectionHint])
+            isAccessibilityElement = true
+            accessibilityTraits = .button
         }
 
         @available(*, unavailable)
@@ -63,6 +67,7 @@ extension AttachmentDrivePicker {
             super.layoutSubviews()
             let bounds = contentView.bounds
             thumbnailView.frame = bounds
+            thumbnailIndicator.center = CGPoint(x: bounds.midX, y: bounds.midY)
             iconView.frame = CGRect(x: bounds.midX - 15, y: bounds.midY - 15, width: 30, height: 30)
             label.frame = CGRect(x: 8, y: iconView.frame.maxY, width: max(0, bounds.width - 16), height: max(0, bounds.midY - 15))
 
@@ -74,9 +79,11 @@ extension AttachmentDrivePicker {
 
         override func prepareForReuse() {
             super.prepareForReuse()
+            isImage = false
             stopThumbnail()
             thumbnailURL = nil
             originalURL = nil
+            accessibilityLabel = nil
             label.text = nil
             iconView.image = nil
             setSelection(false)
@@ -89,9 +96,13 @@ extension AttachmentDrivePicker {
             thumbnailURL = Thumbnail.remoteURL(item.thumbnailURL)
             originalURL = Thumbnail.originalURL(attachment)
             sensitiveHint.isHidden = !attachment.isSensitive
-            label.text = attachment.name
             let type = attachment.contentType.lowercased()
-            let icon: String = if type.hasPrefix("image/") { "photo" }
+            isImage = type.hasPrefix("image/")
+            accessibilityLabel = attachment.name
+            label.text = isImage ? nil : attachment.name
+            label.isHidden = isImage
+            iconView.isHidden = isImage && (thumbnailURL != nil || originalURL != nil)
+            let icon: String = if isImage { "photo" }
             else if type.hasPrefix("video/") { "play.rectangle" }
             else if type.hasPrefix("audio/") { "waveform" }
             else { "doc.text" }
@@ -101,6 +112,10 @@ extension AttachmentDrivePicker {
         func startThumbnail() {
             guard thumbnailLoad == nil, thumbnailView.image == nil,
                   let url = thumbnailURL ?? originalURL else { return }
+            if isImage {
+                iconView.isHidden = true
+                thumbnailIndicator.startAnimating()
+            }
             loadThumbnail(url, fallback: originalURL == url ? nil : originalURL, ticket: ticket)
         }
 
@@ -111,11 +126,15 @@ extension AttachmentDrivePicker {
                     guard let self, self.ticket == ticket else { return }
                     self.thumbnailLoad = nil
                     if let image {
+                        self.thumbnailIndicator.stopAnimating()
                         self.thumbnailView.image = image
                         self.iconView.isHidden = true
                         self.label.isHidden = true
                     } else if let fallback {
                         self.loadThumbnail(fallback, fallback: nil, ticket: ticket)
+                    } else {
+                        self.thumbnailIndicator.stopAnimating()
+                        self.iconView.isHidden = false
                     }
                 }
             }
@@ -126,12 +145,18 @@ extension AttachmentDrivePicker {
             thumbnailLoad?.cancel()
             thumbnailLoad = nil
             thumbnailView.image = nil
+            thumbnailIndicator.stopAnimating()
             iconView.isHidden = false
-            label.isHidden = false
+            label.isHidden = isImage
         }
 
         func setSelection(_ selected: Bool) {
             selectionHint.isHidden = !selected
+            if selected {
+                accessibilityTraits.insert(.selected)
+            } else {
+                accessibilityTraits.remove(.selected)
+            }
         }
     }
 }
