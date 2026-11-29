@@ -72,6 +72,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     var context: [NoteCell.Context] { patchResult.context }
 
     var onViewportScroll: ((UIScrollView) -> Void)?
+    var onRenderCommitted: (() -> Void)?
     var guider: NoteTableView.NewItemGuider?
 
     init(timeline: TimelineSource) {
@@ -560,6 +561,23 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
             finishPullRefresh()
         }
         scheduleGapCheck()
+        onRenderCommitted?()
+    }
+
+    var hasLaidOutFirstFrame: Bool {
+        guard isActive, !context.isEmpty, renderedWidth > 0, renderedWidth == bounds.width,
+              renderedContentSizeCategory == traitCollection.preferredContentSizeCategory else { return false }
+        scrollView.layoutIfNeeded()
+        let viewport = scrollView.bounds.inset(by: scrollView.adjustedContentInset)
+        guard !viewport.isEmpty else { return false }
+        var hasVisibleNote = false
+        forEachMountedPresenter { presenter in
+            guard !hasVisibleNote, case .note = presenter.timelineID, presenter.window != nil,
+                  presenter.convert(presenter.bounds, to: scrollView).intersects(viewport) else { return }
+            presenter.layoutIfNeeded()
+            hasVisibleNote = !presenter.container.bounds.isEmpty
+        }
+        return hasVisibleNote
     }
 
     private func restorePendingViewport() {

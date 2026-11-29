@@ -10,6 +10,13 @@ import UIKit
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var offersTimelineFirstFrameCover = false
+
+    func takeTimelineFirstFrameCover() -> Bool {
+        guard offersTimelineFirstFrameCover else { return false }
+        offersTimelineFirstFrameCover = false
+        return true
+    }
 
     func scene(_ scene: UIScene, willConnectTo _: UISceneSession, options _: UIScene.ConnectionOptions) {
         // Use this method to optionally configure and attach the UIWindow `window` to the provided UIWindowScene `scene`.
@@ -25,6 +32,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         windowScene.sizeRestrictions?.minimumSize = CGSize(width: 500, height: 500)
 
         let window = UIWindow(windowScene: windowScene)
+        // A scene that starts in setup must not cover its first feed after login.
+        offersTimelineFirstFrameCover = AppConfig.current.introductionCompleted && !Account.shared.loginRequested
         window.rootViewController = RootController()
         self.window = window
         window.makeKeyAndVisible()

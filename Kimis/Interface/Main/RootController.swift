@@ -29,7 +29,12 @@ private let setupControllers: [SetupElement] = [
 class RootController: ViewController {
     init() {
         super.init(nibName: nil, bundle: nil)
+        let needsSetup = !AppConfig.current.introductionCompleted || Account.shared.loginRequested
         Account.shared.$source
+            // viewDidLoad already installs the current account. Replacing that
+            // controller on the initial publisher value flashes Loading again.
+            // Keep the delayed setup presentation check for onboarding/login.
+            .dropFirst(needsSetup ? 0 : 1)
             .receive(on: DispatchQueue.main)
             .map { [weak self] value in
                 self?.controller = LoadingController()

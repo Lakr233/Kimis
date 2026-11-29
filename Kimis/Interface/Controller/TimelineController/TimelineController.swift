@@ -30,6 +30,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     private var swipeSettlementTimer: Timer?
     private var needsEndpointUpdate = false
     private var needsSelectionReveal = false
+    private weak var firstFramePage: FeedPage?
 
     private var headerOffset: CGFloat = 0
     private var previousScrollPosition: CGFloat?
@@ -89,7 +90,10 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         if let backGesture = navigationController?.interactivePopGestureRecognizer {
             pager.panGestureRecognizer.require(toFail: backGesture)
         }
-        pager.onWindowChanged = { [weak self] attached in self?.setShowing(attached) }
+        pager.onWindowChanged = { [weak self] attached in
+            self?.setShowing(attached)
+            if attached { self?.startFirstFrameCoverIfNeeded() }
+        }
         pager.onAccessibilityPage = { [weak self] step in
             guard let self, let selectedEndpoint,
                   let index = visualEndpoints.firstIndex(of: selectedEndpoint),
@@ -160,13 +164,28 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         isShowing = showing
         if showing {
             updateEndpoints()
+            startFirstFrameCoverIfNeeded()
         } else {
+            endFirstFrameCover()
             updatePageActivity()
             if swipeInProgress {
                 endSwipe()
                 positionPager(animated: false)
             }
         }
+    }
+
+    private func startFirstFrameCoverIfNeeded() {
+        guard isShowing, let scene = pager.window?.windowScene?.delegate as? SceneDelegate,
+              scene.takeTimelineFirstFrameCover(),
+              let selectedEndpoint, let page = pages[selectedEndpoint] else { return }
+        firstFramePage = page
+        page.beginFirstFrameCover()
+    }
+
+    private func endFirstFrameCover() {
+        firstFramePage?.endFirstFrameCover()
+        firstFramePage = nil
     }
 
     override func viewDidLayoutSubviews() {
@@ -218,7 +237,10 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         let interruptedSwipe = swipeInProgress
         if interruptedSwipe { endSwipe() }
         let changed = selectedEndpoint != endpoint
-        if changed { previousScrollPosition = nil }
+        if changed {
+            endFirstFrameCover()
+            previousScrollPosition = nil
+        }
         selectedEndpoint = endpoint
         let table = endpoint.flatMap { preparePage(for: $0)?.table }
         updatePageActivity()
@@ -433,6 +455,8 @@ private final class FeedPage: UIView {
     let table: TimelineFeedView
     private let guider = NoteTableView.NewItemGuider()
     private let feedStatus: TimelineFeedStatusView
+    private var firstFrameDeadline: DispatchWorkItem?
+    private var checksFirstFrame = false
 
     init(timeline: TimelineSource) {
         let table = TimelineFeedView(timeline: timeline)
@@ -442,13 +466,52 @@ private final class FeedPage: UIView {
         clipsToBounds = true
         addSubview(table)
         table.snp.makeConstraints { make in make.edges.equalToSuperview() }
-        addSubview(feedStatus)
         table.guider = guider
         addSubview(guider)
+        addSubview(feedStatus)
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
+
+    deinit { firstFrameDeadline?.cancel() }
+
+    func beginFirstFrameCover() {
+        feedStatus.setFirstFrameCovered(true)
+        table.accessibilityElementsHidden = true
+        table.onRenderCommitted = { [weak self] in self?.checkFirstFrameSoon() }
+        feedStatus.onTerminalStatus = { [weak self] in self?.checkFirstFrameSoon() }
+        let deadline = DispatchWorkItem { [weak self] in self?.endFirstFrameCover() }
+        firstFrameDeadline = deadline
+        // Only a backstop for slow fetches or a backend that never mounts a row.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: deadline)
+        checkFirstFrameSoon()
+    }
+
+    func endFirstFrameCover() {
+        guard let deadline = firstFrameDeadline else { return }
+        deadline.cancel()
+        firstFrameDeadline = nil
+        table.onRenderCommitted = nil
+        feedStatus.onTerminalStatus = nil
+        table.accessibilityElementsHidden = false
+        feedStatus.setFirstFrameCovered(false)
+    }
+
+    private func checkFirstFrameSoon() {
+        guard firstFrameDeadline != nil, !checksFirstFrame else { return }
+        checksFirstFrame = true
+        // Let the patch, anchor restoration, and status publisher all commit
+        // before inspecting what is actually mounted in the viewport.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            checksFirstFrame = false
+            guard firstFrameDeadline != nil, window != nil, !feedStatus.bounds.isEmpty else { return }
+            if feedStatus.hasTerminalStatus || table.hasLaidOutFirstFrame {
+                endFirstFrameCover()
+            }
+        }
+    }
 
     func updateInsets(top: CGFloat, bottom: CGFloat) {
         let table = self.table.scrollView
@@ -474,6 +537,7 @@ private final class FeedPage: UIView {
         let top = table.contentInset.top
         let height = max(0, bounds.height - top - table.contentInset.bottom)
         feedStatus.frame = CGRect(x: 0, y: top, width: bounds.width, height: height)
+        checkFirstFrameSoon()
         let size = guider.intrinsicContentSize
         guider.frame = CGRect(x: bounds.width - size.width - inset, y: table.contentInset.top + inset, width: size.width, height: size.height)
     }

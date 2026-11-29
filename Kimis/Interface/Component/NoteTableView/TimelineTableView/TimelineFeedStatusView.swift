@@ -10,8 +10,13 @@ final class TimelineFeedStatusView: UIView {
     private let older = UIButton(type: .system)
     private weak var table: TimelineFeedView?
     private var subscription: AnyCancellable?
+    private let hasInitialContent: Bool
+    private var coversFirstFrame = false
+    private(set) var hasTerminalStatus = false
+    var onTerminalStatus: (() -> Void)?
 
     init(table: TimelineFeedView) {
+        hasInitialContent = !table.timeline.obtainDataSource().nodes.isEmpty
         super.init(frame: .zero)
         self.table = table
         clipsToBounds = true
@@ -43,9 +48,7 @@ final class TimelineFeedStatusView: UIView {
             make.trailing.lessThanOrEqualToSuperview().inset(16)
         }
 
-        // Do not flash placeholders in front of cached rows while the first table snapshot is built.
-        let hasInitialContent = !table.timeline.obtainDataSource().nodes.isEmpty
-        update(table: table, hasInitialContent: hasInitialContent)
+        update(table: table)
         subscription = table.timeline.$latestFetchState
             .removeDuplicates()
             .combineLatest(table.$patchResult.removeDuplicates(), table.$defersPagerUpdates, table.timeline.$updating.removeDuplicates())
@@ -53,14 +56,23 @@ final class TimelineFeedStatusView: UIView {
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak table] _ in
                 guard let table, !table.defersPagerUpdates else { return }
-                self?.update(table: table, hasInitialContent: hasInitialContent)
+                self?.update(table: table)
             }
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    func setFirstFrameCovered(_ covered: Bool) {
+        coversFirstFrame = covered
+        backgroundColor = covered ? .platformBackground : .clear
+        if let table { update(table: table) }
+        if !covered { layoutIfNeeded() }
+    }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        // The pager still receives swipes; hidden row controls do not receive taps.
+        if coversFirstFrame { return super.hitTest(point, with: event) }
         guard !isHidden, !older.isHidden, older.isEnabled else { return nil }
         return older.hitTest(older.convert(point, from: self), with: event)
     }
@@ -69,7 +81,7 @@ final class TimelineFeedStatusView: UIView {
         table?.loadOlderFromEmptyFeed()
     }
 
-    private func update(table: TimelineFeedView, hasInitialContent: Bool) {
+    private func update(table: TimelineFeedView) {
         let state = table.timeline.latestFetchState
         let rows = table.patchResult
         let hasPendingContent: Bool
@@ -78,17 +90,28 @@ final class TimelineFeedStatusView: UIView {
         } else {
             hasPendingContent = hasInitialContent && rows.order == TimelineFeedView.initialPatchOrder
         }
-        if !rows.context.isEmpty || hasPendingContent {
-            isHidden = true
-            return
-        }
-
+        let hasContent = !rows.context.isEmpty || hasPendingContent
         let text: String?
         switch state {
         case .loading: text = nil
         case .empty: text = NSLocalizedString("No data", comment: "Empty timeline state")
         case .failed: text = NSLocalizedString("Could not load timeline", comment: "Timeline error state")
         case .noVisibleNotes, .content: text = NSLocalizedString("No visible posts", comment: "Timeline state when all available posts are filtered out")
+        }
+        hasTerminalStatus = !hasContent && text != nil
+        if coversFirstFrame {
+            // Keep a single skeleton from cold loading through first layout.
+            // Cached launches never flash a skeleton in front of their snapshot.
+            skeleton.isHidden = hasInitialContent
+            message.isHidden = true
+            older.isHidden = true
+            isHidden = false
+            if hasTerminalStatus { onTerminalStatus?() }
+            return
+        }
+        if hasContent {
+            isHidden = true
+            return
         }
         older.isHidden = text == nil || !table.timeline.canLoadOlderFromEmptyFeed(throughPatch: rows.order)
         older.isEnabled = !table.timeline.updating
