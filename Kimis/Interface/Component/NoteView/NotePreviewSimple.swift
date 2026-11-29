@@ -37,6 +37,7 @@ class NotePreviewSimple: UIView {
         clipsToBounds = true
 
         mainText.textContainer.maximumNumberOfLines = Self.mainTextLimit
+        mainText.textContainer.lineBreakMode = .byWordWrapping
         userText.textContainer.maximumNumberOfLines = Self.userTextLimit
 
         let views: [UIView] = [
@@ -133,7 +134,7 @@ extension NotePreviewSimple {
         var userTextRect: CGRect = .zero
         var userText: NSMutableAttributedString = .init()
         var mainTextRect: CGRect = .zero
-        var mainText: NSMutableAttributedString = .init()
+        var mainText: NSAttributedString = .init(string: "")
         var pollViewRect: CGRect = .zero
         var pollViewSnapshot: PollView.Snapshot?
         var attachmentsRect: CGRect = .zero
@@ -243,12 +244,10 @@ extension NotePreviewSimple.Snapshot {
 
         let contentWidth = width - spacing * 2
 
-        let mainText = textParser.compileNoteBody(
+        let (mainText, mainTextHeight) = textParser.compileNoteBody(
             withNote: targetNote,
             contentSizeCategory: textParser.options.contentSizeCategory ?? context?.contentSizeCategory,
-        )
-        let mainTextHeight = mainText
-            .measureHeight(usingWidth: contentWidth, lineLimit: NotePreviewSimple.mainTextLimit)
+        ).notePreview(usingWidth: contentWidth, lineLimit: NotePreviewSimple.mainTextLimit, ellipsisColor: textParser.color.text)
         let mainTextRect = CGRect(
             x: spacing,
             y: max(userTextRect.maxY, avatarRect.maxY) + spacing,
@@ -339,7 +338,7 @@ extension NotePreviewSimple.Snapshot {
         userTextRect = .zero
         userText = .init()
         mainTextRect = .zero
-        mainText = .init()
+        mainText = .init(string: "")
         pollViewRect = .zero
         pollViewSnapshot = nil
         attachmentsRect = .zero
