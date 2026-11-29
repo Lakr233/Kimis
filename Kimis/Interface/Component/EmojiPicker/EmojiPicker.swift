@@ -50,6 +50,7 @@ class EmojiPickerView: UIView, UISearchBarDelegate {
         collectionView.contentInset = UIEdgeInsets(top: 0, left: 8, bottom: 8, right: 8)
         collectionView.backgroundView = UIView()
         collectionView.backgroundColor = .clear
+        collectionView.keyboardDismissMode = .interactive
 
         super.init(frame: CGRect())
 
@@ -94,7 +95,7 @@ class EmojiPickerView: UIView, UISearchBarDelegate {
         contentView.frame = bounds
         let searchBarHeight = searchBar.intrinsicContentSize.height
         searchBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: searchBarHeight)
-        collectionView.frame = CGRect(x: 0, y: searchBar.frame.maxY, width: bounds.width, height: bounds.height - searchBarHeight)
+        collectionView.frame = CGRect(x: 0, y: searchBar.frame.maxY, width: bounds.width, height: max(0, bounds.height - searchBarHeight))
     }
 
     func searchBar(_: UISearchBar, textDidChange searchText: String) {
@@ -104,6 +105,7 @@ class EmojiPickerView: UIView, UISearchBarDelegate {
 
 class EmojiPickerViewController: ViewController, UIPopoverPresentationControllerDelegate {
     let pickerView = EmojiPickerView()
+    private lazy var keyboard = KeyboardOcclusion(in: view)
 
     init(sourceView: UIView, selectingEmoji: @escaping (EmojiProvider.Emoji) -> Void) {
         super.init(nibName: nil, bundle: nil)
@@ -127,6 +129,7 @@ class EmojiPickerViewController: ViewController, UIPopoverPresentationController
         )
         popoverPresentationController?.permittedArrowDirections = .any
         view.addSubview(pickerView)
+        _ = keyboard
     }
 
     @available(*, unavailable)
@@ -141,11 +144,25 @@ class EmojiPickerViewController: ViewController, UIPopoverPresentationController
         .none
     }
 
-    override func viewWillLayoutSubviews() {
-        super.viewWillLayoutSubviews()
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
 
-        let bounds = view.bounds
-        pickerView.frame = bounds.inset(by: view.safeAreaInsets)
+        let safeArea = view.safeAreaLayoutGuide.layoutFrame
+        let overlap = keyboard.frame(in: safeArea)
+        guard !overlap.isNull else {
+            pickerView.frame = safeArea
+            return
+        }
+        // UIKit normally repositions the popover for the keyboard. If the
+        // keyboard still overlaps it, make the remaining results scrollable.
+        let above = overlap.minY - safeArea.minY
+        let below = safeArea.maxY - overlap.maxY
+        pickerView.frame = CGRect(
+            x: safeArea.minX,
+            y: above >= below ? safeArea.minY : overlap.maxY,
+            width: safeArea.width,
+            height: max(above, below),
+        )
     }
 
     override func viewDidDisappear(_ animated: Bool) {

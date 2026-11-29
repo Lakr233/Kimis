@@ -13,6 +13,8 @@ class PostEditorPollView: UIView {
     let post: Post
     let spacing: CGFloat
     let tableView = UITableView()
+    var focusDidChange: ((UITextView, Bool) -> Void)?
+    var caretDidChange: ((UITextView) -> Void)?
 
     enum Section { case main }
     struct Binder: Hashable {
@@ -41,6 +43,7 @@ class PostEditorPollView: UIView {
         self.spacing = spacing
 
         tableView.clipsToBounds = false
+        tableView.isScrollEnabled = false
         tableView.backgroundColor = .clear
         tableView.separatorColor = .clear
         tableView.separatorStyle = .none

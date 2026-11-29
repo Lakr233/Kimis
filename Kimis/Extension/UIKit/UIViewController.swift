@@ -112,19 +112,4 @@ extension UIViewController {
         }
         return result
     }
-
-    func moveViewWithKeyboard(notification: NSNotification, keyboardWillShow: Bool, increasingHeight: (CGFloat) -> Void) {
-        guard let keyboardSize = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
-        let keyboardHeight = keyboardSize.height
-        let keyboardDuration = notification.userInfo![UIResponder.keyboardAnimationDurationUserInfoKey] as! Double
-        let keyboardCurve = UIView.AnimationCurve(rawValue: notification.userInfo![UIResponder.keyboardAnimationCurveUserInfoKey] as! Int)!
-
-        let targetHeight: CGFloat = keyboardWillShow ? keyboardHeight : 0
-        increasingHeight(targetHeight)
-
-        let animator = UIViewPropertyAnimator(duration: keyboardDuration, curve: keyboardCurve) { [weak self] in
-            self?.view.layoutIfNeeded()
-        }
-        animator.startAnimation()
-    }
 }

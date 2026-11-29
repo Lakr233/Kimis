@@ -28,6 +28,8 @@ extension PostEditorPollView {
 
         var post: Post?
         var index: Int?
+        var focusDidChange: ((UITextView, Bool) -> Void)?
+        var caretDidChange: ((UITextView) -> Void)?
 
         override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
             super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -116,14 +118,14 @@ extension PostEditorPollView {
             deleteButton.imageView?.tintColor = deleteEnabled ? .systemPink : .gray
 
             let text = post.poll?.choices[safe: index] ?? ""
-            if textView.text != text { textView.text = text }
+            if textView.markedTextRange == nil, textView.text != text { textView.text = text }
 
             placeholder.text = "\(index + 1)"
-            textViewDidChange(textView)
+            placeholder.alpha = textView.text.isEmpty ? 1 : 0
         }
 
         func textViewDidChange(_ textView: UITextView) {
-            textView.sizeToFit()
+            caretDidChange?(textView)
             placeholder.alpha = textView.text.count > 0 ? 0 : 1
             guard let index, post?.poll?.choices[safe: index] != nil else {
                 return
@@ -133,7 +135,16 @@ extension PostEditorPollView {
             }
         }
 
-        func textViewDidEndEditing(_: UITextView) {
+        func textViewDidBeginEditing(_ textView: UITextView) {
+            focusDidChange?(textView, true)
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            caretDidChange?(textView)
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) {
+            focusDidChange?(textView, false)
             replaceAttributeForTextView()
         }
 

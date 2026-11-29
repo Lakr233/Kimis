@@ -6,14 +6,13 @@
 //
 
 import Combine
-import IQKeyboardManagerSwift
 import Source
 import UIKit
 import UniformTypeIdentifiers
 
 private let stubContext = NoteCell.Context(kind: .main)
 
-class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteractionDelegate {
+class PostEditorController: ViewController, UIGestureRecognizerDelegate, UIScrollViewDelegate, UIDropInteractionDelegate {
     var _title: String {
         if renoteId != nil { return L10n.text("Renote") }
         if replyId != nil { return L10n.text("Reply") }
@@ -46,7 +45,12 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
         fatalError("init(coder:) has not been implemented")
     }
 
-    var keyboardVisible: Bool = false
+    private lazy var keyboard = KeyboardOcclusion(in: view)
+    private weak var focusedEditor: UITextView?
+    private var needsCaretReveal = false
+    private var lastKeyboardFrame = CGRect.null
+    private var lastViewport = CGRect.null
+    private var floatingKeyboard = CGRect.null
 
     let container = UIScrollView()
     let userAvatar = AccountAvatarView()
@@ -64,6 +68,7 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
 
         let tapGesture = UITapGestureRecognizer(target: self, action: #selector(tappedAround))
         tapGesture.cancelsTouchesInView = false
+        tapGesture.delegate = self
         view.addGestureRecognizer(tapGesture)
 
         let dropInteraction = UIDropInteraction(delegate: self)
@@ -88,7 +93,23 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
 
         title = _title
         container.alwaysBounceVertical = true
+        container.keyboardDismissMode = .interactive
+        // The viewport is already inset around the bars and the keyboard.
+        container.contentInsetAdjustmentBehavior = .never
         container.delegate = self
+        editor.focusDidChange = { [weak self] textView, isEditing in
+            guard let self else { return }
+            if isEditing {
+                focusedEditor = textView
+            } else if focusedEditor === textView {
+                focusedEditor = nil
+            }
+            requestCaretReveal()
+        }
+        editor.caretDidChange = { [weak self] textView in
+            guard self?.focusedEditor === textView else { return }
+            self?.requestCaretReveal()
+        }
         view.addSubview(container)
         container.addSubviews([
             userAvatar,
@@ -156,8 +177,7 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                guard let self else { return }
-                withUIKitAnimation { self.updateFrames() }
+                self?.view.setNeedsLayout()
             }
             .store(in: &cancellable)
 
@@ -167,7 +187,7 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
             }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.updateFrames()
+                self?.view.setNeedsLayout()
             }
             .store(in: &cancellable)
 
@@ -175,18 +195,7 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
 
         updateSendButtonAvailability()
 
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(keyboardWillShow(notification:)),
-            name: UIResponder.keyboardWillShowNotification,
-            object: nil,
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(keyboardWillHide(notification:)),
-            name: UIResponder.keyboardWillHideNotification,
-            object: nil,
-        )
+        _ = keyboard
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -196,8 +205,8 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
         }
     }
 
-    override func viewWillLayoutSubviews() {
-        super.viewWillLayoutSubviews()
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
         updateFrames()
     }
 
@@ -227,10 +236,17 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
 
         textParser.options.fontSizeOffset = IH.preferredFontSizeOffset(usingWidth: bounds.width)
         textParser.options.contentSizeCategory = traitCollection.preferredContentSizeCategory
-        let toolbarHeight = PostEditorToolbarView.preferredHeight
-            + safeAreaInsets.bottom
-        toolbar.frame = CGRect(x: bounds.minX, y: bounds.height - toolbarHeight, width: bounds.width, height: toolbarHeight)
-        container.frame = CGRect(x: bounds.minX, y: 0, width: bounds.width, height: bounds.height - toolbarHeight)
+        let safeArea = view.safeAreaLayoutGuide.layoutFrame
+        let keyboardFrame = keyboard.frame(in: safeArea)
+        let dockedTop = keyboard.dockedTop(in: safeArea)
+        let toolbarHeight = PostEditorToolbarView.preferredHeight + safeAreaInsets.bottom
+        toolbar.frame = CGRect(x: bounds.minX, y: bounds.maxY - toolbarHeight, width: bounds.width, height: toolbarHeight)
+        // When the keyboard docks, the main editor's native input accessory
+        // supplies the toolbar. Do not reserve a second toolbar's worth of room.
+        toolbar.isHidden = dockedTop != nil
+        let top = max(bounds.minY, safeArea.minY)
+        let bottom = dockedTop ?? toolbar.frame.minY
+        container.frame = CGRect(x: bounds.minX, y: top, width: bounds.width, height: max(0, bottom - top))
 
         if let profile = Account.shared.source?.user {
             let user = User.converting(profile)
@@ -308,9 +324,83 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
             renotePreview.isHidden = true
         }
 
-        container.contentSize = (keyboardVisible && IQKeyboardManager.shared.keyboardFrame.height > 0)
-            ? CGSize(width: 0, height: heightAnchor + 50 + IQKeyboardManager.shared.keyboardFrame.height)
-            : CGSize(width: 0, height: heightAnchor + 50)
+        let size = CGSize(width: 0, height: heightAnchor + 50)
+        let geometryChanged = lastViewport != container.frame || lastKeyboardFrame != keyboardFrame
+        let contentChanged = container.contentSize != size
+        if contentChanged { container.contentSize = size }
+        lastViewport = container.frame
+        lastKeyboardFrame = keyboardFrame
+        floatingKeyboard = dockedTop == nil ? keyboardFrame : .null
+        if needsCaretReveal || geometryChanged || contentChanged {
+            needsCaretReveal = false
+            revealFocusedCaret()
+        }
+    }
+
+    private func requestCaretReveal() {
+        needsCaretReveal = true
+        view.setNeedsLayout()
+    }
+
+    private func revealFocusedCaret() {
+        // Do not counteract a drag, its deceleration, or interactive dismissal.
+        guard !container.isTracking, !container.isDragging, !container.isDecelerating else { return }
+        guard let textView = focusedEditor, textView.isFirstResponder,
+              textView.isDescendant(of: container), let selection = textView.selectedTextRange
+        else {
+            clearUnusedFloatingInset()
+            return
+        }
+        let caret = textView.convert(textView.caretRect(for: selection.end), to: view)
+        guard !caret.isEmpty, caret.minY.isFinite, container.bounds.height > 0 else { return }
+
+        let margin: CGFloat = 8
+        let target = caret.insetBy(dx: -margin, dy: -margin)
+        let viewport = container.frame
+        let obstacle = floatingKeyboard.intersection(viewport)
+        let originalOffset = container.contentOffset.y
+        let minY = -container.adjustedContentInset.top
+        var visible = viewport
+        if !obstacle.isNull, target.minX < obstacle.maxX, target.maxX > obstacle.minX {
+            let above = CGRect(x: viewport.minX, y: viewport.minY, width: viewport.width, height: obstacle.minY - viewport.minY)
+            let below = CGRect(x: viewport.minX, y: obstacle.maxY, width: viewport.width, height: viewport.maxY - obstacle.maxY)
+            let candidates = [above, below].filter {
+                $0.height >= target.height && originalOffset + revealShift(target, in: $0) >= minY
+            }
+            if let nearest = candidates.min(by: { abs(revealShift(target, in: $0)) < abs(revealShift(target, in: $1)) }) {
+                visible = nearest
+            }
+        }
+        // A floating keyboard can cover the final row even at the natural scroll
+        // limit. Add only the scroll range needed by the usable region above it.
+        let extraBottom = viewport.maxY - visible.maxY
+        if container.contentInset.bottom != extraBottom { container.contentInset.bottom = extraBottom }
+        let shift = revealShift(target, in: visible)
+        let maxY = max(minY, container.contentSize.height - container.bounds.height + container.adjustedContentInset.bottom)
+        let offset = min(maxY, max(minY, originalOffset + shift))
+        if abs(offset - container.contentOffset.y) > 0.5 {
+            container.setContentOffset(CGPoint(x: container.contentOffset.x, y: offset), animated: false)
+        }
+    }
+
+    private func revealShift(_ target: CGRect, in visible: CGRect) -> CGFloat {
+        if target.maxY > visible.maxY { return target.maxY - visible.maxY }
+        if target.minY < visible.minY { return target.minY - visible.minY }
+        return 0
+    }
+
+    private func clearUnusedFloatingInset() {
+        if container.contentInset.bottom != 0, floatingKeyboard.isNull || focusedEditor?.isFirstResponder != true {
+            container.contentInset.bottom = 0
+        }
+    }
+
+    func scrollViewDidEndDragging(_: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { clearUnusedFloatingInset() }
+    }
+
+    func scrollViewDidEndDecelerating(_: UIScrollView) {
+        clearUnusedFloatingInset()
     }
 
     func updateSendButtonAvailability() {
@@ -332,21 +422,23 @@ class PostEditorController: ViewController, UIScrollViewDelegate, UIDropInteract
         return true
     }
 
+    // Only the background should toggle focus. Text selection, poll rows and
+    // controls keep their own gestures, including the system editing menu.
+    func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        var hit = touch.view
+        while let item = hit, item !== container, item !== view {
+            if item is UIControl || item is UITextView || item is UITableViewCell { return false }
+            hit = item.superview
+        }
+        return true
+    }
+
     @objc func tappedAround() {
-        if keyboardVisible {
-            becomeFirstResponder()
-            resignFirstResponder()
+        if focusedEditor?.isFirstResponder == true {
+            view.endEditing(false)
         } else {
             editor.activateFocus()
         }
-    }
-
-    @objc func keyboardWillShow(notification _: NSNotification) {
-        keyboardVisible = true
-    }
-
-    @objc func keyboardWillHide(notification _: NSNotification) {
-        keyboardVisible = false
     }
 
     @objc func cancelButtonTapped() {

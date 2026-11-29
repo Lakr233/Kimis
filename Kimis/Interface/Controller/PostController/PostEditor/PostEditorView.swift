@@ -29,6 +29,8 @@ class PostEditorView: UIView, UITextViewDelegate {
     private let attachmentsEditor: PostEditorAttachmentView
 
     let toolbar: PostEditorToolbarView
+    var focusDidChange: ((UITextView, Bool) -> Void)?
+    var caretDidChange: ((UITextView) -> Void)?
 
     var placeholderText: String {
         get { placeholder.text ?? "" }
@@ -66,6 +68,8 @@ class PostEditorView: UIView, UITextViewDelegate {
         mainTextEditor.font = textParser.getFont()
 
         mainTextEditor.inputAccessoryView = toolbar
+        pollEditor.focusDidChange = { [weak self] in self?.focusDidChange?($0, $1) }
+        pollEditor.caretDidChange = { [weak self] in self?.caretDidChange?($0) }
 
         post.updated
             .receive(on: DispatchQueue.main)
@@ -94,7 +98,7 @@ class PostEditorView: UIView, UITextViewDelegate {
     }
 
     func resyncValues() {
-        if mainTextEditor.text != post.text {
+        if mainTextEditor.markedTextRange == nil, mainTextEditor.text != post.text {
             mainTextEditor.executeFocusedUpdate { mainTextEditor in
                 mainTextEditor.text = post.text
             }
@@ -110,12 +114,7 @@ class PostEditorView: UIView, UITextViewDelegate {
         if placeholder.font != font { placeholder.font = font }
         if mainTextEditor.markedTextRange == nil, mainTextEditor.font != font {
             mainTextEditor.executeFocusedUpdate { $0.font = font }
-            if mainTextEditor.isFirstResponder {
-                withMainActor(delay: 0.1) { [weak self] in
-                    guard let self, mainTextEditor.isFirstResponder else { return }
-                    keepSelecionInFocus(mainTextEditor)
-                }
-            }
+            caretDidChange?(mainTextEditor)
         }
         let placeholderLines = textParser.options.contentSizeCategory?.isAccessibilityCategory == true ? 0 : 1
         placeholder.textContainer.maximumNumberOfLines = placeholderLines
@@ -173,7 +172,7 @@ class PostEditorView: UIView, UITextViewDelegate {
 
     func textViewDidChange(_ textView: UITextView) {
         if textView == mainTextEditor { post.text = textView.text }
-        withMainActor(delay: 0.1) { self.keepSelecionInFocus(textView) }
+        caretDidChange?(textView)
     }
 
     func textView(_: UITextView, shouldInteractWith _: URL, in _: NSRange, interaction _: UITextItemInteraction) -> Bool {
@@ -186,41 +185,16 @@ class PostEditorView: UIView, UITextViewDelegate {
 
     func textViewDidChangeSelection(_ textView: UITextView) {
         post.selectionHint = textView.selectedRange
-        withMainActor(delay: 0.1) { self.keepSelecionInFocus(textView) }
+        caretDidChange?(textView)
     }
 
-    func keepSelecionInFocus(_ textView: UITextView) {
-        guard let selectedRange = textView.selectedTextRange,
-              textView.selectedRange.length == 0
-        else { return }
-        let caretRect = textView.caretRect(for: selectedRange.end)
-//        guard caretRect.minY > 0 else { return }
-        var lookup: UIView? = self
-        while let superview = lookup?.superview {
-            lookup = superview
-            if lookup is UIScrollView { break }
-        }
-        guard let scrollView = lookup as? UIScrollView else { return }
-        let caretY = scrollView.convert(caretRect.center, from: textView.coordinateSpace).y
-        guard caretY.isFinite, caretY > 0 else { return }
-        if caretY < scrollView.contentOffset.y {
-            let acceptableMin = scrollView.contentOffset.y
-            let shift = acceptableMin - caretY + 50
-            var offset = scrollView.contentOffset
-            offset.y -= shift
-            offset.y = max(0, offset.y)
-            scrollView.setContentOffset(offset, animated: true)
-        } else if caretY > scrollView.contentOffset.y + scrollView.frame.height {
-            let acceptableMax = scrollView.contentOffset.y + scrollView.frame.height
-            let shift = caretY - acceptableMax + 50
-            var offset = scrollView.contentOffset
-            offset.y += shift
-            scrollView.setContentOffset(offset, animated: true)
-        }
+    func textViewDidBeginEditing(_ textView: UITextView) {
+        focusDidChange?(textView, true)
     }
 
-    func textViewDidEndEditing(_: UITextView) {
+    func textViewDidEndEditing(_ textView: UITextView) {
         cleanTextAttribute()
+        focusDidChange?(textView, false)
     }
 
     func cleanTextAttribute() {
@@ -233,10 +207,6 @@ class PostEditorView: UIView, UITextViewDelegate {
     func updateEditorHints() {
         guard mainTextEditor.markedTextRange == nil else { return }
         mainTextEditor.executeFocusedUpdate { textView in
-            defer { withMainActor(delay: 0.1) {
-                self.keepSelecionInFocus(self.mainTextEditor)
-            } }
-
             textView.font = textParser.getFont()
 
             if let text = textView.attributedText.mutableCopy() as? NSMutableAttributedString {

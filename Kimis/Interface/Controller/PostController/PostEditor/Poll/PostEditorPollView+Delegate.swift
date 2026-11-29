@@ -13,13 +13,15 @@ extension PostEditorPollView: UITableViewDelegate {
     func makeDataSource() -> DataSource {
         let dataSource = DataSource(
             tableView: tableView,
-            cellProvider: { tableView, indexPath, binder ->
+            cellProvider: { [weak self] tableView, indexPath, binder ->
                 UITableViewCell? in
                 if let idx = binder.index {
                     let cell = tableView.dequeueReusableCell(
                         withIdentifier: PollEditorCell.cellId,
                         for: indexPath,
                     ) as! PollEditorCell
+                    cell.focusDidChange = { [weak self] in self?.focusDidChange?($0, $1) }
+                    cell.caretDidChange = { [weak self] in self?.caretDidChange?($0) }
                     cell.bind(post: binder.post, index: idx)
                     cell.spacing = binder.spacing
                     return cell

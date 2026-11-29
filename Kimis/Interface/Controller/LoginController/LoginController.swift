@@ -5,7 +5,6 @@
 //  Created by Lakr Aream on 2022/3/31.
 //
 
-import IQKeyboardManagerSwift
 import SafariServices
 import SnapKit
 import Source
@@ -120,13 +119,10 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
 
     var inputUrl: String = ""
     var requestCancel: Bool = false
-    var keyboardVisible: Bool = false
-    // compact height with the keyboard up: the go button sits next to the field
-    var compactKeyboardLayout: Bool = false
-
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
+    private lazy var keyboard = KeyboardOcclusion(in: view)
+    private var compactKeyboardLayout = false
+    private var fieldCenterY: Constraint?
+    private var fieldOffset: CGFloat = 0
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -139,15 +135,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
         textFieldInputHost.delegate = self
         buttonLearnMore.addTarget(self, action: #selector(openLearnMore), for: .touchUpInside)
         buttonCancel.addTarget(self, action: #selector(cancelLogin), for: .touchUpInside)
-        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] {
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(keyboardWillChangeVisibility(_:)),
-                name: name,
-                object: nil,
-            )
-        }
-        updateCompactHeightLayout()
+        _ = keyboard
 
         navigationItem.leftBarButtonItem = .init(
             title: L10n.text("Cancel"),
@@ -157,39 +145,57 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
         )
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        updateCompactHeightLayout()
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateKeyboardLayout()
     }
 
-    @objc func keyboardWillChangeVisibility(_ notification: Notification) {
-        keyboardVisible = notification.name == UIResponder.keyboardWillShowNotification
-        updateCompactHeightLayout()
-    }
+    private func updateKeyboardLayout() {
+        let region = foldRegion.fold == .vertical ? foldRegion.secondRegion : foldRegion.firstRegion
+        let form = foldRegion.convert(region.layoutFrame, to: view)
+        guard !form.isEmpty else { return }
 
-    // in compact height (iPhone landscape) the keyboard leaves no room above the field,
-    // the keyboard manager pushes the icon, the title and the host label row off the
-    // top or under the cancel button, the go button below the hint ends up under the
-    // keyboard, and the toolbar placeholder would sit on the hint below the field
-    func updateCompactHeightLayout() {
-        let compactHeight = traitCollection.verticalSizeClass == .compact
-        textFieldInputHost.shouldHideToolbarPlaceholder = compactHeight
-        if #available(iOS 26.0, macCatalyst 26.0, *) {
-            // without a title the empty glass capsule would still be drawn
-            textFieldInputHost.keyboardToolbar.titleBarButton.hidesSharedBackground = compactHeight
+        let fieldWidth = min(kTextFieldMaxWidth, max(0, form.width - 40))
+        let formColumn = CGRect(x: form.midX - fieldWidth / 2, y: form.minY, width: fieldWidth, height: form.height)
+        let overlap = keyboard.frame(in: view.safeAreaLayoutGuide.layoutFrame).intersection(formColumn)
+        var visible = form
+        if !overlap.isNull, !overlap.isEmpty {
+            let above = CGRect(x: form.minX, y: form.minY, width: form.width, height: overlap.minY - form.minY)
+            let below = CGRect(x: form.minX, y: overlap.maxY, width: form.width, height: form.maxY - overlap.maxY)
+            // A floating keyboard can land above the field. Use the region that
+            // keeps the original center when possible, not just the space above it.
+            let belowIsCloser = abs(below.midY - form.midY) < abs(above.midY - form.midY)
+            visible = below.height >= 52 && (belowIsCloser || above.height < 52) ? below : above
         }
-        let compactKeyboard = compactHeight && keyboardVisible
-        guard compactKeyboardLayout != compactKeyboard else { return }
-        compactKeyboardLayout = compactKeyboard
-        setupLayout()
-        let headerAlpha: CGFloat = compactKeyboard ? 0 : 1
-        withUIKitAnimation(duration: 0.25) { [self] in
-            icon.alpha = headerAlpha
-            labelWelcome.alpha = headerAlpha
-            labelLoginHint.alpha = headerAlpha
-            buttonLearnMore.alpha = headerAlpha
-            view.layoutIfNeeded()
+
+        let headerRoom: CGFloat = foldRegion.fold == .vertical ? 64 : 168
+        let footerRoom: CGFloat = 112
+        let compact = visible != form && visible.height < headerRoom + footerRoom
+        let showNotice = !compact || visible.height >= 90
+        if compact != compactKeyboardLayout {
+            compactKeyboardLayout = compact
+            setupLayout()
         }
+
+        let offset: CGFloat
+        if visible == form {
+            offset = 0
+        } else {
+            let top = visible.minY + (compact ? 24 : headerRoom)
+            let bottom = visible.maxY - (compact ? (showNotice ? 60 : 24) : footerRoom)
+            let center = top <= bottom ? min(max(form.midY, top), bottom) : visible.midY
+            offset = center - form.midY
+        }
+        if fieldOffset != offset {
+            fieldOffset = offset
+            fieldCenterY?.update(offset: offset)
+        }
+
+        icon.isHidden = compact
+        labelWelcome.isHidden = compact
+        labelLoginHint.isHidden = compact
+        buttonLearnMore.isHidden = compact
+        labelHTTPSNotice.isHidden = !showNotice
     }
 
     @objc func dismissController() {
@@ -256,7 +262,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
             x.width.lessThanOrEqualTo(formRegion).offset(-40 - sideButtonInset) // padding
             x.width.equalTo(kTextFieldMaxWidth).priority(.high)
             x.top.equalTo(labelLoginHint.snp.bottom).offset(spacing)
-            x.centerY.equalTo(formRegion)
+            fieldCenterY = x.centerY.equalTo(formRegion).offset(fieldOffset).constraint
         }
         labelHTTPSNotice.snp.remakeConstraints { x in
             x.left.equalTo(textFieldInputHost.snp.left)
@@ -313,6 +319,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
 
     @objc
     func beginLogin() {
+        guard textFieldInputHost.markedTextRange == nil else { return }
         if textFieldInputHost.text?.hasPrefix("https://") ?? false {
             textFieldInputHost.text?.removeFirst("https://".count)
         }
@@ -345,6 +352,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
             self?.processedToLogin(withSession: challenge)
         }))
         alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+        textFieldInputHost.resignFirstResponder()
         present(alert, animated: true)
     }
 
@@ -430,7 +438,8 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
         inputUrl = textFieldInputHost.text ?? ""
     }
 
-    func textFieldShouldReturn(_: UITextField) -> Bool {
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        guard textField.markedTextRange == nil else { return false }
         withMainActor { self.beginLogin() }
         return true
     }

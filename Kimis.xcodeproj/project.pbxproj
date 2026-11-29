@@ -14,7 +14,6 @@
 		50BED21429277D7800C9D7E2 /* SnapKit in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED21329277D7800C9D7E2 /* SnapKit */; };
 		50BED21D29277E6500C9D7E2 /* SwifterSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED21C29277E6500C9D7E2 /* SwifterSwift */; };
 		50BED22029277EC200C9D7E2 /* SDWebImage in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED21F29277EC200C9D7E2 /* SDWebImage */; };
-		50BED22329277FE100C9D7E2 /* IQKeyboardManagerSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED22229277FE100C9D7E2 /* IQKeyboardManagerSwift */; };
 		50BED2262927802700C9D7E2 /* SPIndicator in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED2252927802700C9D7E2 /* SPIndicator */; };
 		F53594A5EE654E2D2AE8B776 /* LookInsideServer in Frameworks */ = {isa = PBXBuildFile; productRef = 3BB89EA3C6192F7FC865CAF5 /* LookInsideServer */; };
 		FB1200000000000000000100 /* Litext in Frameworks */ = {isa = PBXBuildFile; productRef = FB1200000000000000000102 /* Litext */; };
@@ -58,7 +57,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				50BED22329277FE100C9D7E2 /* IQKeyboardManagerSwift in Frameworks */,
 				50BED21429277D7800C9D7E2 /* SnapKit in Frameworks */,
 				5011D503293B477C0088173F /* IDNA in Frameworks */,
 				505318F6297EAC07005E30DE /* KeychainAccess in Frameworks */,
@@ -126,7 +124,6 @@
 				50BED21329277D7800C9D7E2 /* SnapKit */,
 				50BED21C29277E6500C9D7E2 /* SwifterSwift */,
 				50BED21F29277EC200C9D7E2 /* SDWebImage */,
-				50BED22229277FE100C9D7E2 /* IQKeyboardManagerSwift */,
 				50BED2252927802700C9D7E2 /* SPIndicator */,
 				50443F852927B9190077523F /* Source */,
 				5011D502293B477C0088173F /* IDNA */,
@@ -172,7 +169,6 @@
 				50BED21229277D7800C9D7E2 /* XCRemoteSwiftPackageReference "SnapKit" */,
 				50BED21B29277E6500C9D7E2 /* XCRemoteSwiftPackageReference "SwifterSwift" */,
 				50BED21E29277EC200C9D7E2 /* XCRemoteSwiftPackageReference "SDWebImage" */,
-				50BED22129277FE100C9D7E2 /* XCRemoteSwiftPackageReference "IQKeyboardManager" */,
 				50BED2242927802700C9D7E2 /* XCRemoteSwiftPackageReference "SPIndicator" */,
 				5011D501293B477C0088173F /* XCRemoteSwiftPackageReference "IDNA-Cocoa" */,
 				505318F4297EAC07005E30DE /* XCRemoteSwiftPackageReference "KeychainAccess" */,
@@ -554,14 +550,6 @@
 				minimumVersion = 5.21.7;
 			};
 		};
-		50BED22129277FE100C9D7E2 /* XCRemoteSwiftPackageReference "IQKeyboardManager" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/hackiftekhar/IQKeyboardManager";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 6.5.11;
-			};
-		};
 		50BED2242927802700C9D7E2 /* XCRemoteSwiftPackageReference "SPIndicator" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/ivanvorobei/SPIndicator";
@@ -644,11 +632,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 50BED21E29277EC200C9D7E2 /* XCRemoteSwiftPackageReference "SDWebImage" */;
 			productName = SDWebImage;
-		};
-		50BED22229277FE100C9D7E2 /* IQKeyboardManagerSwift */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 50BED22129277FE100C9D7E2 /* XCRemoteSwiftPackageReference "IQKeyboardManager" */;
-			productName = IQKeyboardManagerSwift;
 		};
 		50BED2252927802700C9D7E2 /* SPIndicator */ = {
 			isa = XCSwiftPackageProductDependency;
