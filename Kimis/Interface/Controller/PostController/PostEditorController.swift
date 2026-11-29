@@ -239,13 +239,15 @@ class PostEditorController: ViewController, UIGestureRecognizerDelegate, UIScrol
         let safeArea = view.safeAreaLayoutGuide.layoutFrame
         let keyboardFrame = keyboard.frame(in: safeArea)
         let dockedTop = keyboard.dockedTop(in: safeArea)
-        let toolbarHeight = PostEditorToolbarView.preferredHeight + safeAreaInsets.bottom
-        toolbar.frame = CGRect(x: bounds.minX, y: bounds.maxY - toolbarHeight, width: bounds.width, height: toolbarHeight)
-        // When the keyboard docks, the main editor's native input accessory
-        // supplies the toolbar. Do not reserve a second toolbar's worth of room.
-        toolbar.isHidden = dockedTop != nil
+        // The body editor supplies its own input accessory. Poll choices do not,
+        // so keep the composer toolbar above the keyboard while editing a choice.
+        let showsAccessory = dockedTop != nil && focusedEditor?.inputAccessoryView != nil
+        let toolbarHeight = PostEditorToolbarView.preferredHeight + (dockedTop == nil ? safeAreaInsets.bottom : 0)
+        let toolbarBottom = dockedTop ?? bounds.maxY
+        toolbar.frame = CGRect(x: bounds.minX, y: toolbarBottom - toolbarHeight, width: bounds.width, height: toolbarHeight)
+        toolbar.isHidden = showsAccessory
         let top = max(bounds.minY, safeArea.minY)
-        let bottom = dockedTop ?? toolbar.frame.minY
+        let bottom = showsAccessory ? toolbarBottom : toolbar.frame.minY
         container.frame = CGRect(x: bounds.minX, y: top, width: bounds.width, height: max(0, bottom - top))
 
         if let profile = Account.shared.source?.user {
@@ -325,16 +327,24 @@ class PostEditorController: ViewController, UIGestureRecognizerDelegate, UIScrol
         }
 
         let size = CGSize(width: 0, height: heightAnchor + 50)
-        let geometryChanged = lastViewport != container.frame || lastKeyboardFrame != keyboardFrame
-        let contentChanged = container.contentSize != size
-        if contentChanged { container.contentSize = size }
+        if container.contentSize != size {
+            container.contentSize = size
+            needsCaretReveal = true
+        }
+        if lastViewport != container.frame || lastKeyboardFrame != keyboardFrame {
+            needsCaretReveal = true
+        }
+
+        // Update the viewport immediately, but do not consume reveal work while
+        // the user is scrolling or interactively dismissing the keyboard.
+        guard needsCaretReveal, !container.isTracking, !container.isDragging,
+              !container.isDecelerating else { return }
+        needsCaretReveal = false
         lastViewport = container.frame
         lastKeyboardFrame = keyboardFrame
         floatingKeyboard = dockedTop == nil ? keyboardFrame : .null
-        if needsCaretReveal || geometryChanged || contentChanged {
-            needsCaretReveal = false
-            revealFocusedCaret()
-        }
+        clearUnusedFloatingInset()
+        revealFocusedCaret()
     }
 
     private func requestCaretReveal() {
@@ -343,14 +353,9 @@ class PostEditorController: ViewController, UIGestureRecognizerDelegate, UIScrol
     }
 
     private func revealFocusedCaret() {
-        // Do not counteract a drag, its deceleration, or interactive dismissal.
-        guard !container.isTracking, !container.isDragging, !container.isDecelerating else { return }
         guard let textView = focusedEditor, textView.isFirstResponder,
               textView.isDescendant(of: container), let selection = textView.selectedTextRange
-        else {
-            clearUnusedFloatingInset()
-            return
-        }
+        else { return }
         let caret = textView.convert(textView.caretRect(for: selection.end), to: view)
         guard !caret.isEmpty, caret.minY.isFinite, container.bounds.height > 0 else { return }
 
@@ -396,11 +401,11 @@ class PostEditorController: ViewController, UIGestureRecognizerDelegate, UIScrol
     }
 
     func scrollViewDidEndDragging(_: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate { clearUnusedFloatingInset() }
+        if !decelerate, needsCaretReveal { view.setNeedsLayout() }
     }
 
     func scrollViewDidEndDecelerating(_: UIScrollView) {
-        clearUnusedFloatingInset()
+        if needsCaretReveal { view.setNeedsLayout() }
     }
 
     func updateSendButtonAvailability() {
