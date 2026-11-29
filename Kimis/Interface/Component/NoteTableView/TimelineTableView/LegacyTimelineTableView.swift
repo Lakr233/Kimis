@@ -7,7 +7,6 @@ final class LegacyTimelineTableView: NoteTableView {
 
     init() {
         super.init(option: .init(useBuiltinRender: false))
-        context = [.init(kind: .separator)]
     }
 
     @available(*, unavailable)
@@ -31,13 +30,12 @@ final class LegacyTimelineTableView: NoteTableView {
         let recordedOffset = contentOffset
         UIView.performWithoutAnimation {
             beginUpdates()
-            // Both snapshots include the permanent leading separator.
-            for change in rows.dropFirst().difference(from: context.dropFirst()) {
+            for change in rows.difference(from: context) {
                 switch change {
                 case let .insert(offset, _, _):
-                    insertRows(at: [IndexPath(row: offset + 1, section: 0)], with: .none)
+                    insertRows(at: [IndexPath(row: offset, section: 0)], with: .none)
                 case let .remove(offset, _, _):
-                    deleteRows(at: [IndexPath(row: offset + 1, section: 0)], with: .none)
+                    deleteRows(at: [IndexPath(row: offset, section: 0)], with: .none)
                 }
             }
             context = rows

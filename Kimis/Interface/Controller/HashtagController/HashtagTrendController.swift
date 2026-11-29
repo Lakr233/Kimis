@@ -12,6 +12,7 @@ import UIKit
 class HashtagTrendController: ViewController {
     private lazy var trendingList = TrendingList(source: source)
     let refreshControl = UIRefreshControl()
+    var usesReadableContentWidth = false
 
     init() {
         super.init(nibName: nil, bundle: nil)
@@ -28,9 +29,12 @@ class HashtagTrendController: ViewController {
 
         let scrollView = trendingList.scrollView
         view.addSubview(scrollView)
+        let widthGuide = usesReadableContentWidth && traitCollection.userInterfaceIdiom != .phone
+            ? view.readableContentGuide
+            : view.safeAreaLayoutGuide
         scrollView.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview()
-            make.leading.trailing.equalTo(bodyWidthGuide)
+            make.leading.trailing.equalTo(widthGuide)
         }
 
         scrollView.refreshControl = refreshControl

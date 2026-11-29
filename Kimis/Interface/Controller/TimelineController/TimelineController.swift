@@ -54,7 +54,8 @@ class TimelineController: ViewController, UIScrollViewDelegate {
 
         view.addSubview(pager)
         pager.snp.makeConstraints { make in
-            make.leading.trailing.equalTo(bodyWidthGuide)
+            // The feed rows center their contents; the pager must also receive pans in both gutters.
+            make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
             make.bottom.equalToSuperview()
             if extendsFeedToTopEdge {
                 make.top.equalToSuperview()

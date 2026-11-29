@@ -8,7 +8,6 @@ import UIKit
 final class TimelineListSurface {
     struct Row: Identifiable, Hashable {
         enum ID: Hashable {
-            case leadingSeparator
             case node(NoteCell.Context.TimelineID)
             case footer
         }
@@ -72,17 +71,13 @@ final class TimelineListSurface {
         var contexts: [Row.ID: NoteCell.Context] = [:]
         items.reserveCapacity(rows.count + 1)
         contexts.reserveCapacity(rows.count)
-        for (index, context) in rows.enumerated() {
+        for context in rows {
             if !context.kind.isSupplymentKind { count += 1 }
-            let id: Row.ID
-            if index == 0 {
-                id = .leadingSeparator
-            } else if let timelineID = context.timelineID {
-                id = .node(timelineID)
-            } else {
+            guard let timelineID = context.timelineID else {
                 assertionFailure("Timeline rows must have a node-local identity")
                 continue
             }
+            let id = Row.ID.node(timelineID)
             items.append(Row(id: id, height: context.cellHeight))
             contexts[id] = context
         }

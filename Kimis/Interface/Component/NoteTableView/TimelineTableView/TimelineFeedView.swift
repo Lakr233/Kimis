@@ -67,8 +67,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         didSet { assert(Thread.isMainThread) }
     }
 
-    private let separator = NoteCell.Context(kind: .separator)
-    var context: [NoteCell.Context] { [separator] + patchResult.context }
+    var context: [NoteCell.Context] { patchResult.context }
 
     var onViewportScroll: ((UIScrollView) -> Void)?
     var guider: NoteTableView.NewItemGuider?
@@ -277,10 +276,10 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
 
         // Both surfaces expose their note-row geometry. Measure to the last row,
         // not the footer or bottom bounce, and scale the lead with the viewport.
-        let lastRow = patchResult.context.count // row zero is the permanent separator
+        let lastRow = patchResult.context.count - 1
         let insets = scrollView.adjustedContentInset
         let viewportHeight = scrollView.bounds.height - insets.top - insets.bottom
-        guard lastRow > 0, viewportHeight > 0, !visibleRows.isEmpty,
+        guard lastRow >= 0, viewportHeight > 0, !visibleRows.isEmpty,
               scrollView.contentOffset.y >= -insets.top else { return }
         let tail = rowRect(at: lastRow)
         let viewportBottom = scrollView.contentOffset.y + scrollView.bounds.height - insets.bottom
@@ -449,9 +448,9 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
                 ?? rows.indices.prefix(index).last(where: isSurvivingNote)
         }
         let anchor = row.flatMap { index -> TimelineSource.Viewport.Row? in
-            guard index > 0, let item = rows[safe: index], let noteId = item.noteId else { return nil }
+            guard let item = rows[safe: index], let noteId = item.noteId else { return nil }
             if case let .note(anchor) = item.timelineID { return anchor }
-            let occurrence = patchResult.context.prefix(index - 1).reduce(into: 0) { count, preceding in
+            let occurrence = patchResult.context.prefix(index).reduce(into: 0) { count, preceding in
                 if preceding.noteId == noteId, preceding.kind == item.kind { count += 1 }
             }
             return .init(noteId: noteId, kind: item.kind.rawValue, occurrence: occurrence)
@@ -479,7 +478,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
 
     func refreshDisplay(_ result: PatchResult) {
         if let legacyTable, patchResult == result {
-            legacyTable.context = [separator] + result.context
+            legacyTable.context = result.context
             legacyTable.updateAndReconfigureVisibleCells()
             patchResult = result
         } else {
@@ -495,7 +494,7 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
 
     func display(_ result: PatchResult, replacing: Bool) {
         if let legacyTable {
-            let rows = [separator] + result.context
+            let rows = result.context
             if replacing {
                 legacyTable.context = rows
                 legacyTable.reloadData()
@@ -504,10 +503,10 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
             }
             legacyTable.progressIndicator.isHidden = result.context.isEmpty
         } else {
-            list?.apply(rows: [separator] + result.context)
+            list?.apply(rows: result.context)
         }
         gapRows = result.context.enumerated().compactMap { index, row in
-            row.timelineGap.map { (index + 1, $0) }
+            row.timelineGap.map { (index, $0) }
         }
         patchResult = result
     }
@@ -543,8 +542,8 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     func restoreViewport(_ viewport: TimelineSource.Viewport) {
         var offset = CGFloat(viewport.offsetFromTop)
         if let anchor = viewport.row, let index = index(for: anchor) {
-            list?.settleRow(at: index + 1)
-            let row = rowRect(at: index + 1)
+            list?.settleRow(at: index)
+            let row = rowRect(at: index)
             offset = row.minY + min(CGFloat(viewport.offsetInRow), row.height)
         }
         let top = -scrollView.adjustedContentInset.top

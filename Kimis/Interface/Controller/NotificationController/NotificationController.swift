@@ -31,7 +31,7 @@ class NotificationController: ViewController {
         view.clipsToBounds = false
         tableView.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview()
-            make.leading.trailing.equalTo(bodyWidthGuide)
+            make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
         }
         tableView.refreshControl = refreshControl
         refreshControl.addTarget(self, action: #selector(refreshControlValueChanged), for: .valueChanged)

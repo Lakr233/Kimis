@@ -31,7 +31,7 @@ class BookmarkController: ViewController {
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview()
-            make.leading.trailing.equalTo(bodyWidthGuide)
+            make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
         }
 
         tableView.contentInset = .init(top: -1, left: 0, bottom: 0, right: 0)

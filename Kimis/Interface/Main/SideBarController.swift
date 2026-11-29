@@ -195,8 +195,7 @@ private class SideBarControlPanelView: UIView {
     }
 
     private static func makeMainScene(_ root: ViewController) -> LLSplitController {
-        root.usesReadableContentWidth = true
-        return LLSplitController(
+        LLSplitController(
             left: LLNavController(rootViewController: root),
             right: LLNavController(rootViewController: HashtagTrendController()),
             // Keep the inspector factory for reuse without loading it in the live layout.

@@ -132,7 +132,8 @@ class UserViewController: ViewController, RouterDatable {
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview()
-            make.leading.trailing.equalTo(bodyWidthGuide)
+            // The table header uses the full table width for the banner and centers its details separately.
+            make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
         }
 
         tableView.tableHeaderView = userView
