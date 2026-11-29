@@ -23,6 +23,11 @@ public extension TimelineSource {
         case replace
         case remove(presentationIDs: Set<UUID>)
         case splice(gapID: UUID)
+
+        var isSplice: Bool {
+            if case .splice = self { return true }
+            return false
+        }
     }
 
     struct Patch {
@@ -30,7 +35,21 @@ public extension TimelineSource {
         public let order: Int
         public let rows: [Row]
 
-        func applying(to original: [Row]) -> [Row] {
+        public let revealsHead: Bool
+        public let replacingPosts: Set<UUID>
+
+        init(kind: PatchKind, order: Int, rows: [Row], revealsHead: Bool = false, replacingPosts: Set<UUID> = []) {
+            self.kind = kind
+            self.order = order
+            self.rows = rows
+            self.revealsHead = revealsHead
+            self.replacingPosts = replacingPosts
+        }
+
+        func applying(to previous: [Row]) -> [Row] {
+            let original = replacingPosts.isEmpty ? previous : Patch(
+                kind: .remove(presentationIDs: replacingPosts), order: order, rows: [],
+            ).applying(to: previous)
             switch kind {
             case .append: return original + rows
             case .insert: return rows + original

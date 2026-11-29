@@ -91,7 +91,11 @@ public class Source: ObservableObject, Identifiable, Equatable {
         self.init(withLoginChallengeRecipe: receipt, baseEndpoint: base, storageLocation: storageLocation)
     }
 
-    public init(withLoginChallengeRecipe receipt: LoginChallengeReceipt, baseEndpoint base: URL, storageLocation: URL) {
+    public convenience init(withLoginChallengeRecipe receipt: LoginChallengeReceipt, baseEndpoint base: URL, storageLocation: URL) {
+        self.init(withLoginChallengeRecipe: receipt, baseEndpoint: base, storageLocation: storageLocation, startsRequests: true)
+    }
+
+    init(withLoginChallengeRecipe receipt: LoginChallengeReceipt, baseEndpoint base: URL, storageLocation: URL, startsRequests: Bool) {
         assert(Thread.isMainThread)
 
         print("[*] initializing source for \(receipt.universalIdentifier)")
@@ -156,6 +160,7 @@ public class Source: ObservableObject, Identifiable, Equatable {
             }
             .store(in: &cancellable)
 
+        guard startsRequests else { return }
         DispatchQueue.global().async {
             self.populateUserInfo()
         }

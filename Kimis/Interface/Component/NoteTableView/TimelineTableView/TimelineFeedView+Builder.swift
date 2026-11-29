@@ -72,7 +72,8 @@ extension TimelineFeedView {
         var insertContentHeight = false
         var resetToTop = false
         let spliceID: UUID? = if case let .splice(id) = patch.kind { id } else { nil }
-        let removed: Set<UUID> = if case let .remove(ids) = patch.kind { ids } else { [] }
+        let deleted: Set<UUID> = if case let .remove(ids) = patch.kind { ids } else { [] }
+        let removed = deleted.union(patch.replacingPosts)
         let preserveViewport = !removed.isEmpty || spliceID != nil || (patch.kind == .insert && patch.rows.contains {
             if case .gap = $0 { return true }
             return false
@@ -80,7 +81,7 @@ extension TimelineFeedView {
         if spliceID == nil, patch.kind == .insert || preserveViewport {
             var canApply = false
             DispatchQueue.main.asyncAndWait(execute: DispatchWorkItem {
-                canApply = self.canApplyPrepend(includingLegacy: preserveViewport)
+                canApply = self.canApplyPrepend(includingLegacy: preserveViewport || patch.revealsHead)
             })
             guard canApply else { return false }
         }
@@ -93,6 +94,13 @@ extension TimelineFeedView {
             }))
         }
 
+        let remaining = removed.isEmpty ? patchContainer.context : patchContainer.context.filter { item in
+            switch item.timelineID {
+            case let .note(row): return row.nodePresentationID.map { !removed.contains($0) } ?? true
+            case let .separator(id): return !removed.contains(id)
+            default: return true
+            }
+        }
         switch patch.kind {
         case .replace:
             patchContainer = .init(
@@ -101,22 +109,15 @@ extension TimelineFeedView {
             )
             resetToTop = true
         case .remove:
-            let context = patchContainer.context.filter { item in
-                switch item.timelineID {
-                case let .note(row): return row.nodePresentationID.map { !removed.contains($0) } ?? true
-                case let .separator(id): return !removed.contains(id)
-                default: return true
-                }
-            }
-            patchContainer = .init(order: patch.order, context: context)
+            patchContainer = .init(order: patch.order, context: remaining)
         case .insert:
             patchContainer = .init(
                 order: patch.order,
-                context: ctx + patchContainer.context,
+                context: ctx + remaining,
             )
             insertContentHeight = true
         case let .splice(gapID):
-            var context = patchContainer.context
+            var context = remaining
             guard let index = context.firstIndex(where: { $0.timelineID == .gap(gapID) }) else {
                 assertionFailure("Cannot splice a missing timeline gap")
                 return false
@@ -126,7 +127,7 @@ extension TimelineFeedView {
         case .append:
             patchContainer = .init(
                 order: patch.order,
-                context: patchContainer.context + ctx,
+                context: remaining + ctx,
             )
         }
 
@@ -144,16 +145,20 @@ extension TimelineFeedView {
         let item = DispatchWorkItem {
             guard self.canApplyRender(width: width, contentSizeCategory: contentSizeCategory) else { return }
             if spliceID == nil, insertContentHeight || preserveViewport {
-                guard self.canApplyPrepend(includingLegacy: preserveViewport) else { return }
+                guard self.canApplyPrepend(includingLegacy: preserveViewport || patch.revealsHead) else { return }
             }
-            self.prepareViewportForFontChange(to: contentSizeCategory, excluding: removed)
+            // Reconciliation can rebuild a standalone post inside a reply group;
+            // keep its semantic anchor available even if its presentation UUID changed.
+            let excludedFromAnchor = deleted
+            self.prepareViewportForFontChange(to: contentSizeCategory, excluding: excludedFromAnchor)
             self.applyDataSource(
                 result,
                 insertContentHeight: insertContentHeight,
                 resetToTop: resetToTop,
                 preserveViewport: preserveViewport,
-                removed: removed,
+                removed: excludedFromAnchor,
                 gapSplice: gapSplice,
+                revealsHead: patch.revealsHead,
             )
             self.didRender(usingWidth: width, contentSizeCategory: contentSizeCategory)
             applied = true
@@ -191,6 +196,7 @@ extension TimelineFeedView {
         preserveViewport: Bool = false,
         removed: Set<UUID> = [],
         gapSplice: (id: UUID, rows: Set<NoteCell.Context.TimelineID>)? = nil,
+        revealsHead: Bool = false,
     ) {
         print("[*] timeline table view calling reload with source order at \(targetResult.order) insert \(insertContentHeight)")
         assert(Thread.isMainThread)
@@ -200,8 +206,11 @@ extension TimelineFeedView {
         let previousOffset = scrollView.contentOffset
         let previousHeight = scrollView.contentSize.height
 
-        let retainedViewport = preserveViewport || (resetToTop && !isActive) || (shouldRestoreAfterListApply && !resetToTop)
-            ? viewportSnapshot(excluding: removed) : nil
+        let top = -scrollView.adjustedContentInset.top
+        let followsNewHead = revealsHead && isActive && previousOffset.y <= top + 1 && !pullToRefresh.isRefreshing
+        let shouldKeepAnchor = !followsNewHead && (revealsHead || preserveViewport || (resetToTop && !isActive)
+            || (shouldRestoreAfterListApply && !resetToTop))
+        let retainedViewport = shouldKeepAnchor ? viewportSnapshot(excluding: removed) : nil
         var focus = previousOffset
 
         display(targetResult, replacing: resetToTop)
@@ -211,7 +220,7 @@ extension TimelineFeedView {
             guider?.dismiss()
         }
 
-        if insertContentHeight {
+        if insertContentHeight, !followsNewHead {
             if !usesList { focus.y += scrollView.contentSize.height - previousHeight }
 
             let currentNotes = targetResult
@@ -229,7 +238,10 @@ extension TimelineFeedView {
             }
         }
 
-        if let retainedViewport {
+        if followsNewHead {
+            let newestOffset = CGPoint(x: previousOffset.x, y: -scrollView.adjustedContentInset.top)
+            if scrollView.contentOffset != newestOffset { scrollView.setContentOffset(newestOffset, animated: false) }
+        } else if let retainedViewport {
             restoreViewport(retainedViewport)
         } else if resetToTop || focus != previousOffset {
             print("[*] timeline table view move content offset \(previousOffset.y) -> \(focus.y)")

@@ -133,13 +133,13 @@ extension TimelineSource {
             }
             guard !isCancelled, let timeline = timelineSource, let ctx = timeline.ctx,
                   ctx.availableTimelineEndpoints.contains(timeline.endpoint) else { return }
-            let (coverage, snapshot, lineage, tailCursor) = timeline.transactionQueue.sync {
-                (timeline.coverage, timeline.dataSource, timeline.tailLineage,
+            let (coverage, snapshot, localPosts, lineage, tailCursor) = timeline.transactionQueue.sync {
+                (timeline.coverage, timeline.dataSource, Set(timeline.confirmedPosts.values.map(\.presentationID)), timeline.tailLineage,
                  direction == .older && gapID == nil
                      ? timeline.tailCursor(throughPatch: throughPatch, userInitiated: userInitiated) : nil)
             }
             let represented = Set(snapshot.rows.flatMap { row -> [NoteID] in
-                if case let .note(node) = row { return node.representedNotes() }
+                if case let .note(node) = row, !localPosts.contains(node.presentationID) { return node.representedNotes() }
                 return []
             })
 
@@ -172,7 +172,7 @@ extension TimelineSource {
 
         private func pageTail(from cursor: NoteID, lineage: Int, represented: Set<NoteID>, timeline: TimelineSource, ctx: Source) -> LatestFetchState {
             let page = OlderPaging.scan(from: cursor, userInitiated: userInitiated, isCancelled: { self.isCancelled }) { cursor in
-                ctx.req.requestTimelinePage(endpoint: timeline.endpoint.rawValue, untilId: cursor, reportErrors: true)
+                self.requestPage(untilId: cursor, timeline: timeline, ctx: ctx, reportErrors: true)
             } resolve: { ids in
                 let candidates = ids.filter { !represented.contains($0) }
                 self.requestExtraNoteInfo(with: candidates, ctx: ctx)
@@ -187,9 +187,9 @@ extension TimelineSource {
                     timeline.coverage.append(page.ids)
                     timeline.saveContiguousCache()
                 }
-                guard !page.items.isEmpty else { return }
-                timeline.patches.append(.init(kind: .append, order: order, rows: page.items))
-                patchOrder = order
+                if timeline.appendFetchedPatch(kind: .append, order: order, rows: page.items, rawIDs: page.ids) {
+                    patchOrder = order
+                }
             }
             if let patchOrder { return .content(throughPatch: patchOrder) }
             return page.outcome == .failed ? .failed : .noVisibleNotes
@@ -197,7 +197,7 @@ extension TimelineSource {
 
         private func refresh(toward top: [NoteID], represented: Set<NoteID>, timeline: TimelineSource, ctx: Source) -> LatestFetchState {
             let outcome = CatchUp.run(toward: top, isCancelled: { self.isCancelled }) { cursor in
-                ctx.req.requestTimelinePage(endpoint: timeline.endpoint.rawValue, untilId: cursor, reportErrors: cursor == nil)
+                self.requestPage(untilId: cursor, timeline: timeline, ctx: ctx, reportErrors: cursor == nil)
             }
             guard !isCancelled else { return .failed }
             guard !outcome.ids.isEmpty else {
@@ -221,9 +221,9 @@ extension TimelineSource {
                 guard !self.isCancelled else { return }
                 timeline.coverage.prepend(outcome.ids, gapID: newGap)
                 timeline.saveContiguousCache()
-                guard !rows.isEmpty else { return }
-                timeline.patches.append(.init(kind: .insert, order: order, rows: rows))
-                patchOrder = order
+                if timeline.appendFetchedPatch(kind: .insert, order: order, rows: rows, rawIDs: outcome.ids) {
+                    patchOrder = order
+                }
             }
             return patchOrder.map { .content(throughPatch: $0) } ?? .noVisibleNotes
         }
@@ -246,7 +246,7 @@ extension TimelineSource {
                 },
             ) { cursor in
                 pending = true
-                return ctx.req.requestTimelinePage(endpoint: timeline.endpoint.rawValue, untilId: cursor, reportErrors: false)
+                return self.requestPage(untilId: cursor, timeline: timeline, ctx: ctx, reportErrors: false)
             }
             if pending { DispatchQueue.main.sync { timeline.pendingGapID = nil } }
             guard pending, !isCancelled else { return }
@@ -259,9 +259,17 @@ extension TimelineSource {
             timeline.beginTransaction { order in
                 timeline.coverage.fill(at: index, with: accepted, connected: connected)
                 timeline.saveContiguousCache()
-                timeline.patches.append(.init(kind: .splice(gapID: id), order: order, rows: rows))
+                _ = timeline.appendFetchedPatch(kind: .splice(gapID: id), order: order, rows: rows, rawIDs: accepted)
                 self.gapSpliceOrder = order
             }
+        }
+
+        private func requestPage(untilId: NoteID?, timeline: TimelineSource, ctx: Source, reportErrors: Bool) -> [NoteID?]? {
+            let page = ctx.req.requestTimelinePage(endpoint: timeline.endpoint.rawValue, untilId: untilId, reportErrors: reportErrors)
+            if timeline.endpoint != .home, !isCancelled {
+                timeline.transactionQueue.sync(execute: DispatchWorkItem(flags: .barrier) { timeline.hasSuccessfulFeedRead = page != nil })
+            }
+            return page
         }
 
         private func resolve(_ ids: [NoteID], timeline: TimelineSource, ctx: Source) -> [Row] {

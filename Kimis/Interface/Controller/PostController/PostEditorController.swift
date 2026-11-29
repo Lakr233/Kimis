@@ -460,7 +460,7 @@ class PostEditorController: ViewController, UIGestureRecognizerDelegate, UIScrol
     }
 
     @objc func sendButtonTapped() {
-        guard let source else { return }
+        guard let source, Account.shared.source === source else { return }
         let post = post
         let renote = renoteId
         let reply = replyId
@@ -468,18 +468,16 @@ class PostEditorController: ViewController, UIGestureRecognizerDelegate, UIScrol
         let alert = UIAlertController(title: "✈️", message: L10n.text("Sending Post"), preferredStyle: .alert)
         present(alert, animated: true)
         DispatchQueue.global().async {
-            let result = source.req.requestNoteCreate(forPost: post, renote: renote, reply: reply)
-            if result != nil, !source.timeline.updating {
-                source.timeline.requestUpdate(direction: .newer)
-            }
-            DispatchQueue.global().async {
-                if let noteId = result?.noteId { NotificationCenter.default.post(name: .postSent, object: noteId) }
-                if let noteId = self.replyId { NotificationCenter.default.post(name: .postSent, object: noteId) }
-                if let noteId = self.renoteId { NotificationCenter.default.post(name: .postSent, object: noteId) }
+            let result = source.req.requestNoteCreate(forPost: post, renote: renote, reply: reply) {
+                Account.shared.source === source ? source.timeline : nil
             }
             withMainActor {
                 alert.dismiss(animated: true) {
-                    if result != nil {
+                    guard Account.shared.source === source else { return }
+                    if let result {
+                        for id in [result.noteId, reply, renote].compactMap({ $0 }) {
+                            NotificationCenter.default.post(name: .postSent, object: id)
+                        }
                         self.dismiss(animated: true)
                     } else {
                         let alert = UIAlertController(title: L10n.text("Error"), message: L10n.text("Unable to send, please try again later"), preferredStyle: .alert)

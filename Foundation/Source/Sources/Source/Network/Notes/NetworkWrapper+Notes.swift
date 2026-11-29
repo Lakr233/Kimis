@@ -167,7 +167,10 @@ public extension Source.NetworkWrapper {
     }
 
     @discardableResult
-    func requestNoteCreate(forPost post: Post, renote: NoteID?, reply: NoteID?) -> Note? {
+    func requestNoteCreate(
+        forPost post: Post, renote: NoteID?, reply: NoteID?,
+        currentTimeline: (@MainActor () -> TimelineSource?)? = nil,
+    ) -> Note? {
         guard let ctx else { return nil }
         guard let postData = NMPost.converting(post) else { return nil }
         guard let result = ctx.network.requestForNoteCreate(
@@ -177,12 +180,17 @@ public extension Source.NetworkWrapper {
         ) else {
             return nil
         }
-        ctx.spider.spidering(result.extracted)
-        ctx.spider.spidering(result.result)
-        if let data = result.result {
-            return .converting(data)
+        guard let note = ctx.persistCreatedNote(result), let wire = result.result else { return nil }
+        if let currentTimeline, let timeline = (Thread.isMainThread
+            ? MainActor.assumeIsolated { currentTimeline() }
+            : DispatchQueue.main.sync { currentTimeline() }),
+           timeline.ctx === ctx {
+            // Keep the old server-driven refresh for cases where membership is uncertain.
+            if !timeline.insertConfirmedPost(wire, requestedReplyOrRenote: reply != nil || renote != nil), !timeline.updating {
+                timeline.requestUpdate(direction: .newer)
+            }
         }
-        return nil
+        return note
     }
 
     @discardableResult

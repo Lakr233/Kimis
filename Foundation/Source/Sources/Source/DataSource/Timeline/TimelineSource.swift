@@ -26,6 +26,9 @@ public class TimelineSource: ObservableObject {
     // 保存一份缓存的 dataSource
     var dataSource = DataSource()
     var coverage = Coverage() // Guarded by transactionQueue.
+    // Guarded by transactionQueue. Not coverage: only REST can prove feed position.
+    var confirmedPosts: [NoteID: NoteNode] = [:]
+    var hasSuccessfulFeedRead = false
 
     // 记录全部的 patch
     // UI 层拥有任意时刻的 dataSource 在请求 patches 之后都能构建出最新的 dataSource
@@ -174,6 +177,7 @@ public class TimelineSource: ObservableObject {
             let removed = Set(self.dataSource.nodes.compactMap { node in
                 node.representedNotes().contains(noteId) ? node.presentationID : nil
             })
+            self.confirmedPosts.removeValue(forKey: noteId)
             if self.requestIR.contains(noteId) { self.requestIR.remove(noteId) }
             guard !removed.isEmpty else { return }
             self.patches.append(.init(kind: .remove(presentationIDs: removed), order: order, rows: []))

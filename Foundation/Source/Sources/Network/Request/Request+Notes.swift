@@ -218,10 +218,14 @@ public extension Network {
         makeRequest(with: request) { data in
             responseData = data
         }
-        guard let data = responseData,
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let searchItem = object["createdNote"],
-              let searchData = try? JSONSerialization.data(withJSONObject: [searchItem])
+        return responseData.flatMap(decodeNoteCreateResponse)
+    }
+
+    internal func decodeNoteCreateResponse(_ data: Data) -> NoteFetchResult<NMNote?>? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              !object.keys.contains("error"),
+              let created = object["createdNote"] as? [String: Any],
+              let searchData = try? JSONSerialization.data(withJSONObject: [created])
         else {
             return nil
         }
