@@ -10,7 +10,22 @@ import Source
 import UIKit
 
 class UsersListController: ViewController {
-    let tableView = UsersListTableView()
+    let collectionView = DiscoverCollectionView()
+    private var users: [UserProfile] = [] {
+        didSet {
+            collectionView.footerText = users.isEmpty
+                ? NSLocalizedString("No Users", comment: "Empty state footer when a user list is empty")
+                : String.localizedStringWithFormat(NSLocalizedString("%lld users", comment: "Pluralized count of users"), Int64(users.count))
+            if users != oldValue { collectionView.reloadData() }
+        }
+    }
+    private lazy var userRegistration = UICollectionView.CellRegistration<PopularUserCell, UserProfile> { [weak self] cell, _, user in
+        cell.configure(user: user)
+        cell.onSelect = { [weak self] in
+            guard let self else { return }
+            ControllerRouting.pushing(tag: .user, referencer: collectionView, associatedData: user.userId)
+        }
+    }
     @Published var isLoading: Bool = false
 
     let refreshBarItem = UIView()
@@ -25,11 +40,14 @@ class UsersListController: ViewController {
 
         title = NSLocalizedString("Users", comment: "Navigation title for popular users list")
 
-        view.addSubview(tableView)
-        tableView.snp.makeConstraints { make in
+        collectionView.footerText = NSLocalizedString("No Users", comment: "Empty state footer when a user list is empty")
+        collectionView.delegate = self
+        collectionView.dataSource = self
+        view.addSubview(collectionView)
+        collectionView.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview()
             // respect the horizontal safe area (status bar column and vertical bars on iPhone Duo)
-            make.left.right.equalTo(view.safeAreaLayoutGuide)
+            make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
         }
 
         refreshBarItem.addSubview(refreshButton)
@@ -52,19 +70,18 @@ class UsersListController: ViewController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] isLoading in
                 guard let self else { return }
+                collectionView.isUpdating = isLoading
                 if isLoading {
                     refreshIndicator.startAnimating()
                     refreshIndicator.isHidden = false
                     refreshButton.isHidden = true
-                    tableView.progressView.animate()
                 } else {
                     refreshButton.isHidden = false
                     refreshIndicator.stopAnimating()
                     refreshIndicator.isHidden = true
-                    tableView.progressView.stopAnimate()
                 }
             }
-            .store(in: &tableView.cancellable)
+            .store(in: &cancellable)
     }
 
     @available(*, unavailable)
@@ -78,7 +95,7 @@ class UsersListController: ViewController {
     }
 
     @objc func refreshItems() {
-        guard let source = tableView.source else { return }
+        guard let source else { return }
         isLoading = true
         DispatchQueue.global().async {
             defer { withMainActor {
@@ -92,7 +109,26 @@ class UsersListController: ViewController {
                     if source.isTextMuted(text: profile.description) { return false }
                     return true
                 }
-            withMainActor { self.tableView.users = users }
+            withMainActor { self.users = users }
         }
+    }
+}
+
+extension UsersListController: UICollectionViewDataSource, UICollectionViewDelegate {
+    func collectionView(_: UICollectionView, numberOfItemsInSection _: Int) -> Int {
+        users.count
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        collectionView.dequeueConfiguredReusableCell(using: userRegistration, for: indexPath, item: users[indexPath.item])
+    }
+
+    func collectionView(_: UICollectionView, viewForSupplementaryElementOfKind _: String, at indexPath: IndexPath) -> UICollectionReusableView {
+        collectionView.footer(at: indexPath)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        collectionView.deselectItem(at: indexPath, animated: true)
+        (collectionView.cellForItem(at: indexPath) as? PopularUserCell)?.onSelect?()
     }
 }

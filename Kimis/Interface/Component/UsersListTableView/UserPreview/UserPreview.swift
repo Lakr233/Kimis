@@ -71,6 +71,8 @@ extension UserPreview {
 
         var renderHint: Any?
 
+        private var contentSizeCategory: UIContentSizeCategory?
+
         var user: UserProfile = .init()
 
         var width: CGFloat = 0
@@ -93,8 +95,9 @@ extension UserPreview {
 }
 
 extension UserPreview.Snapshot {
-    convenience init(usingWidth width: CGFloat, user: UserProfile) {
+    convenience init(usingWidth width: CGFloat, user: UserProfile, contentSizeCategory: UIContentSizeCategory? = nil) {
         self.init()
+        self.contentSizeCategory = contentSizeCategory
         render(usingWidth: width, user: user)
     }
 
@@ -116,7 +119,12 @@ extension UserPreview.Snapshot {
 
         let textParser: TextParser = {
             let parser = TextParser()
-            parser.options.fontSizeOffset = IH.preferredFontSizeOffset(usingWidth: width)
+            // Discover tiles fit the content to the available width without shrinking its text.
+            if let contentSizeCategory {
+                parser.options.contentSizeCategory = contentSizeCategory
+            } else {
+                parser.options.fontSizeOffset = IH.preferredFontSizeOffset(usingWidth: width)
+            }
             parser.options.compactPreview = true
             parser.paragraphStyle.lineSpacing = spacing
             parser.paragraphStyle.paragraphSpacing = 0
@@ -127,7 +135,12 @@ extension UserPreview.Snapshot {
 
         let usernameText = textParser.compileUserHeader(with: User.converting(user), lineBreak: false)
 
-        let avatarSize = UserPreview.defaultAvatarSize + IH.preferredAvatarSizeOffset(usingWidth: width)
+        let avatarSize: CGFloat
+        if case .some = contentSizeCategory {
+            avatarSize = UserPreview.defaultAvatarSize
+        } else {
+            avatarSize = UserPreview.defaultAvatarSize + IH.preferredAvatarSizeOffset(usingWidth: width)
+        }
         let avatarFrame = CGRect(
             x: 0, // paddings on the x-axis are handled in UserCell.swift
             y: padding,

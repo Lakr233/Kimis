@@ -8,7 +8,7 @@
 import UIKit
 
 class LargeUsersListController: UsersListController, LLNavControllerAttachable, LLNavScrollableRoot {
-    var rootHeaderScrollView: UIScrollView { tableView }
+    var rootHeaderScrollView: UIScrollView { collectionView }
 
     func createRightBarView() -> UIView? {
         refreshBarItem

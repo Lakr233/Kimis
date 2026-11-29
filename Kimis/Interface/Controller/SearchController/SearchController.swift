@@ -51,9 +51,7 @@ class SearchController: ViewController {
     private lazy var shortcuts: [Shortcut] = {
         var entries: [Shortcut] = [
             .init(title: NSLocalizedString("Trending", comment: "Navigation title and section header for trending content"), destination: {
-                let controller = HashtagTrendController()
-                controller.usesReadableContentWidth = true
-                return controller
+                HashtagTrendController()
             }),
             .init(title: NSLocalizedString("Popular Users", comment: "Discover row for popular users"), destination: { [showsBookmarks] in
                 if showsBookmarks { return SmallUsersListController() }
