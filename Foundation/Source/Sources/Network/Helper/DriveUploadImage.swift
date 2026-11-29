@@ -13,11 +13,21 @@ enum DriveUploadImage {
         case invalidFileURL, unsafeImage
 
         var errorDescription: String? {
+            // Kimis owns these strings in its main bundle; standalone SwiftPM
+            // clients without the catalog fall back to the English keys.
             switch self {
             case .invalidFileURL:
-                "Upload requires a local file."
+                NSLocalizedString(
+                    "Couldn’t read the image file. Please select the image again.",
+                    bundle: .main,
+                    comment: "Drive upload error when the selected file is not local"
+                )
             case .unsafeImage:
-                "Could not remove image metadata safely. Export the image as JPEG, PNG, or GIF and try again."
+                NSLocalizedString(
+                    "The original image wasn’t uploaded because its capture details and location information couldn’t be safely removed. Export the image as a JPEG or PNG and try again.",
+                    bundle: .main,
+                    comment: "Drive upload error when image metadata cannot be safely removed"
+                )
             }
         }
     }

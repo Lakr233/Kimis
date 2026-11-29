@@ -123,7 +123,7 @@ final class DriveUploadPrivacyTests: XCTestCase {
                     }, setProgress: { _ in
                         XCTFail("No upload may start for an unsafe image")
                     }))
-                    XCTAssertTrue(try XCTUnwrap(message).contains("remove image metadata safely"))
+                    XCTAssertEqual(try XCTUnwrap(message), DriveUploadImage.PreparationError.unsafeImage.errorDescription)
                 }
             }
         }
@@ -136,9 +136,20 @@ final class DriveUploadPrivacyTests: XCTestCase {
         // regardless of whether ImageIO supports JPEG XL on the test host.
         for signature in [container, codestream] {
             XCTAssertThrowsError(try payload(for: signature + marker, name: "private.bin")) { error in
-                XCTAssertTrue(error.localizedDescription.contains("remove image metadata safely"))
+                XCTAssertEqual(error as? DriveUploadImage.PreparationError, .unsafeImage)
             }
         }
+    }
+
+    func testPreparationErrorsHaveEnglishFallbackWithoutAppCatalog() {
+        XCTAssertEqual(
+            DriveUploadImage.PreparationError.invalidFileURL.localizedDescription,
+            "Couldn’t read the image file. Please select the image again."
+        )
+        XCTAssertEqual(
+            DriveUploadImage.PreparationError.unsafeImage.localizedDescription,
+            "The original image wasn’t uploaded because its capture details and location information couldn’t be safely removed. Export the image as a JPEG or PNG and try again."
+        )
     }
 
     private func payload(for data: Data, name: String) throws -> Data {

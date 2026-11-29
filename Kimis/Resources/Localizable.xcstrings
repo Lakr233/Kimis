@@ -4098,6 +4098,66 @@
         }
       }
     },
+    "Couldn’t read the image file. Please select the image again." : {
+      "comment" : "Drive upload error when the selected file is not local",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Bilddatei konnte nicht gelesen werden. Bitte wähle das Bild erneut aus."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t read the image file. Please select the image again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo leer el archivo de imagen. Vuelve a seleccionar la imagen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire le fichier image. Veuillez sélectionner à nouveau l’image."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像ファイルを読み込めませんでした。画像を選び直してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미지 파일을 읽을 수 없어요. 이미지를 다시 선택해 주세요."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể đọc tệp ảnh. Vui lòng chọn lại ảnh."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取图片文件。请重新选择图片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取圖片檔案。請重新選擇圖片。"
+          }
+        }
+      }
+    },
     "Delete" : {
       "comment" : "Generic destructive delete action",
       "localizations" : {
@@ -11229,6 +11289,66 @@
     },
     "Test notification" : {
       "comment" : "In-app notification subtitle for this Misskey event"
+    },
+    "The original image wasn’t uploaded because its capture details and location information couldn’t be safely removed. Export the image as a JPEG or PNG and try again." : {
+      "comment" : "Drive upload error when image metadata cannot be safely removed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Originalbild wurde nicht hochgeladen, weil seine Aufnahmedaten und Standortinformationen nicht sicher entfernt werden konnten. Exportiere das Bild als JPEG oder PNG und versuche es erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The original image wasn’t uploaded because its capture details and location information couldn’t be safely removed. Export the image as a JPEG or PNG and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se subió la imagen original porque no se pudieron eliminar de forma segura los datos de captura y de ubicación. Exporta la imagen como JPEG o PNG e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’image originale n’a pas été téléversée, car les données de prise de vue et de localisation n’ont pas pu être supprimées en toute sécurité. Exportez l’image au format JPEG ou PNG, puis réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撮影情報と位置情報を安全に削除できなかったため、元の画像はアップロードされませんでした。画像を JPEG または PNG 形式で書き出してから、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "촬영 정보와 위치 정보를 안전하게 제거할 수 없어 원본 이미지를 업로드하지 않았어요. 이미지를 JPEG 또는 PNG로 내보낸 후 다시 시도해 주세요."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ảnh gốc không được tải lên vì không thể xóa thông tin chụp và vị trí một cách an toàn. Hãy xuất ảnh dưới dạng JPEG hoặc PNG rồi thử lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法安全移除图片中的拍摄和位置信息，原图未上传。请将图片导出为 JPEG 或 PNG 后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法安全移除圖片中的拍攝和位置資訊，未上傳原始圖片。請將圖片匯出為 JPEG 或 PNG 後再試一次。"
+          }
+        }
+      }
     },
     "This note is unavailable." : {
       "comment" : "Placeholder text shown when note data cannot be loaded",
