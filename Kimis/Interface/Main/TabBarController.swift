@@ -148,9 +148,22 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
 }
 
 private class NoTitleNavController: UINavigationController, UINavigationControllerDelegate {
+    private var isUpdatingBars = false
+
     override func viewDidLoad() {
         super.viewDidLoad()
         delegate = self
+        if #available(iOS 27.1, *) {
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) { (self: Self, _) in
+                self.view.setNeedsLayout()
+            }
+        }
+        updateBars(for: topViewController, animated: false)
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        // Resolve again after attachment or when a new pose changes the edge.
         updateBars(for: topViewController, animated: false)
     }
 
@@ -158,10 +171,32 @@ private class NoTitleNavController: UINavigationController, UINavigationControll
         updateBars(for: viewController, animated: animated)
     }
 
+    func navigationController(_: UINavigationController, didShow viewController: UIViewController, animated _: Bool) {
+        // Reconcile the bars with the visible screen after an interactive pop.
+        updateBars(for: viewController, animated: false)
+    }
+
     private func updateBars(for viewController: UIViewController?, animated: Bool) {
-        let showsTimeline = viewController is SmallTimelineController
-        setNavigationBarHidden(showsTimeline, animated: animated)
-        setToolbarHidden(!showsTimeline, animated: animated)
+        guard !isUpdatingBars else { return }
+        isUpdatingBars = true
+        defer { isUpdatingBars = false }
+
+        let timeline = viewController as? SmallTimelineController
+        let usesToolbar: Bool
+        if #available(iOS 27.1, *) {
+            usesToolbar = timeline != nil && traitCollection.verticalBarEdge != .unspecified
+        } else {
+            usesToolbar = false
+        }
+        timeline?.updateComposePlacement(usesToolbar: usesToolbar)
+
+        if usesToolbar {
+            if !isNavigationBarHidden { setNavigationBarHidden(true, animated: animated) }
+            if isToolbarHidden { setToolbarHidden(false, animated: animated) }
+        } else {
+            if !isToolbarHidden { setToolbarHidden(true, animated: animated) }
+            if isNavigationBarHidden { setNavigationBarHidden(false, animated: animated) }
+        }
     }
 
     override var title: String? {
