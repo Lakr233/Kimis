@@ -23,6 +23,7 @@ final class ImagePreviewPage: UIView, UIScrollViewDelegate {
     var standaloneImage: UIImage? { item.url == nil ? item.image : nil }
     var canShare: Bool { originalData != nil || standaloneImage != nil }
     var blocksPaging: Bool { zoomScroll.zoomScale > 1.01 || pinchInProgress || doubleTapInProgress }
+    var pinchGestureRecognizer: UIPinchGestureRecognizer? { zoomScroll.pinchGestureRecognizer }
     var zoomChanged: (() -> Void)?
     var exportAvailabilityChanged: (() -> Void)?
 
@@ -92,23 +93,25 @@ final class ImagePreviewPage: UIView, UIScrollViewDelegate {
     }
 
     private func fitImage() {
-        guard let size = imageView.image?.size, size.width > 0, size.height > 0 else {
-            imageView.frame = bounds
-            zoomScroll.contentSize = bounds.size
-            return
+        let fit: CGSize
+        if let size = imageView.image?.size, size.width > 0, size.height > 0 {
+            let scale = min(bounds.width / size.width, bounds.height / size.height)
+            fit = CGSize(width: size.width * scale, height: size.height * scale)
+        } else {
+            fit = bounds.size
         }
-        let scale = min(bounds.width / size.width, bounds.height / size.height)
-        let fit = CGSize(width: size.width * scale, height: size.height * scale)
         imageView.frame = CGRect(origin: .zero, size: fit)
         zoomScroll.contentSize = fit
+        zoomScroll.contentOffset = .zero
         centerImage()
-        zoomScroll.contentOffset = CGPoint(x: -zoomScroll.contentInset.left, y: -zoomScroll.contentInset.top)
     }
 
     private func centerImage() {
-        let insetX = max(0, (zoomScroll.bounds.width - zoomScroll.contentSize.width) / 2)
-        let insetY = max(0, (zoomScroll.bounds.height - zoomScroll.contentSize.height) / 2)
-        zoomScroll.contentInset = UIEdgeInsets(top: insetY, left: insetX, bottom: insetY, right: insetX)
+        // Center the rendered image in the viewport itself, without carrying an
+        // inset-derived scroll offset across layout, image replacement or zoom.
+        let size = zoomScroll.bounds.size
+        let imageSize = imageView.frame.size
+        imageView.center = CGPoint(x: max(size.width, imageSize.width) / 2, y: max(size.height, imageSize.height) / 2)
     }
 
     @objc func loadIfNeeded() {
@@ -160,6 +163,7 @@ final class ImagePreviewPage: UIView, UIScrollViewDelegate {
     func scrollViewDidEndZooming(_: UIScrollView, with _: UIView?, atScale _: CGFloat) {
         pinchInProgress = false
         doubleTapInProgress = false
+        if zoomScroll.zoomScale == zoomScroll.minimumZoomScale { zoomScroll.contentOffset = .zero }
         scrollViewDidZoom(zoomScroll)
     }
 

@@ -6,7 +6,7 @@
 import SDWebImage
 import UIKit
 
-final class ImagePreviewController: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+final class ImagePreviewController: UIViewController, UIGestureRecognizerDelegate {
     struct Item {
         // A nil URL means the caller supplied an already-loaded image. In particular,
         // inline body images must never be re-requested with the attachment transport.
@@ -16,20 +16,23 @@ final class ImagePreviewController: UIViewController, UIScrollViewDelegate, UIGe
         var alt: String? = nil
     }
 
+    private enum DragDirection { case horizontal, downward, ignored }
+
     private let items: [Item]
     private var initialImage: UIImage?
     private var index: Int
     private var pages: [Int: ImagePreviewPage] = [:]
     private var pageSize: CGSize = .zero
-    private var layingOutPages = false
+    private var dragDirection: DragDirection?
+    private var settling: UIViewPropertyAnimator?
     private var closing = false
     private let returnFocus: (() -> UIView?)?
 
-    private let pager = ImagePreviewPager()
+    private let pager = UIView()
     private let counter = UILabel()
     private let closeButton = UIButton(type: .system)
     private let moreButton = UIButton(type: .system)
-    private lazy var pull = UIPanGestureRecognizer(target: self, action: #selector(pulledDown(_:)))
+    private lazy var drag = UIPanGestureRecognizer(target: self, action: #selector(dragged(_:)))
 
     init(items: [Item], startingAt index: Int = 0, initialImage: UIImage? = nil, returnFocus: (() -> UIView?)? = nil) {
         precondition(items.indices.contains(index))
@@ -38,7 +41,8 @@ final class ImagePreviewController: UIViewController, UIScrollViewDelegate, UIGe
         self.initialImage = initialImage
         self.returnFocus = returnFocus
         super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .fullScreen
+        // Keep the presenting view behind the black backdrop during a pull.
+        modalPresentationStyle = .overFullScreen
         modalTransitionStyle = .crossDissolve
     }
 
@@ -53,19 +57,11 @@ final class ImagePreviewController: UIViewController, UIScrollViewDelegate, UIGe
         super.viewDidLoad()
         view.backgroundColor = .black
         view.accessibilityViewIsModal = true
-        pager.delegate = self
-        pager.isPagingEnabled = true
-        pager.isDirectionalLockEnabled = true
-        pager.showsHorizontalScrollIndicator = false
-        pager.showsVerticalScrollIndicator = false
-        pager.contentInsetAdjustmentBehavior = .never
-        pager.semanticContentAttribute = .forceLeftToRight
-        pager.panGestureRecognizer.maximumNumberOfTouches = 1
+        pager.clipsToBounds = true
         view.addSubview(pager)
-        pull.maximumNumberOfTouches = 1
-        pull.delegate = self
-        view.addGestureRecognizer(pull)
-        pager.panGestureRecognizer.require(toFail: pull)
+        drag.maximumNumberOfTouches = 1
+        drag.delegate = self
+        pager.addGestureRecognizer(drag)
 
         configure(closeButton, symbol: "xmark", label: String(localized: "Close Image Viewer"))
         configure(moreButton, symbol: "ellipsis", label: String(localized: "Image Actions"))
@@ -104,16 +100,18 @@ final class ImagePreviewController: UIViewController, UIScrollViewDelegate, UIGe
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard view.bounds.size != pageSize, !view.bounds.isEmpty else { return }
-        layingOutPages = true
+        // Use the entire black viewport, not the safe area that positions the chrome.
+        // A resize interrupts any in-flight drag/snap without selecting another item.
+        settling?.stopAnimation(true)
+        settling = nil
+        if dragDirection != nil { dragDirection = .ignored }
         pageSize = view.bounds.size
         pager.transform = .identity
         view.backgroundColor = .black
         pager.frame = view.bounds
-        pager.contentSize = CGSize(width: pageSize.width * CGFloat(items.count), height: pageSize.height)
         pages.forEach { $0.value.frame = frame(for: $0.key) }
-        pager.setContentOffset(CGPoint(x: frame(for: index).minX, y: 0), animated: false)
+        positionPager(at: frame(for: index).minX)
         activatePage(at: index)
-        layingOutPages = false
     }
 
     private func configure(_ button: UIButton, symbol: String, label: String) {
@@ -146,7 +144,7 @@ final class ImagePreviewController: UIViewController, UIScrollViewDelegate, UIGe
         if items.indices.contains(index + 1) {
             page.addAccessibilityAction(String(localized: "Next Image")) { [weak self] in self?.move(by: 1) ?? false }
         }
-        page.zoomChanged = { [weak self] in self?.updateGestures() }
+        page.zoomChanged = { [weak self] in self?.pageZoomChanged(at: index) }
         page.exportAvailabilityChanged = { [weak self] in
             guard let self, self.index == index else { return }
             self.updateChrome()
@@ -172,31 +170,45 @@ final class ImagePreviewController: UIViewController, UIScrollViewDelegate, UIGe
         page.accessibilityElementsHidden = false
         page.loadIfNeeded()
         updateChrome()
-        updateGestures()
         if changed { UIAccessibility.post(notification: .pageScrolled, argument: counter.accessibilityLabel) }
     }
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        guard !layingOutPages, pageSize.width > 0 else { return }
-        let position = scrollView.contentOffset.x / pageSize.width
+    private func positionPager(at offset: CGFloat) {
+        pager.bounds.origin.x = offset
+    }
+
+    private func showPages(at offset: CGFloat) {
+        let position = offset / pageSize.width
         let visible = [Int(floor(position)), Int(ceil(position))].filter { items.indices.contains($0) }
         for oldIndex in Array(pages.keys) where oldIndex != index && !visible.contains(oldIndex) {
             pages.removeValue(forKey: oldIndex)?.removeFromSuperview()
         }
         for visibleIndex in visible { installPage(at: visibleIndex) }
+        positionPager(at: offset)
     }
 
-    func scrollViewDidEndDecelerating(_: UIScrollView) { settlePage() }
-    func scrollViewDidEndScrollingAnimation(_: UIScrollView) { settlePage() }
-
-    func scrollViewDidEndDragging(_: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate { settlePage() }
-    }
-
-    private func settlePage() {
-        guard !layingOutPages, pageSize.width > 0 else { return }
-        let next = Int((pager.contentOffset.x / pageSize.width).rounded())
-        activatePage(at: min(max(0, next), items.count - 1))
+    private func settle(on target: Int, animated: Bool) {
+        installPage(at: target)
+        let offset = frame(for: target).minX
+        let reset = {
+            self.positionPager(at: offset)
+            self.pager.transform = .identity
+            self.view.backgroundColor = .black
+        }
+        guard animated, !UIAccessibility.isReduceMotionEnabled,
+              pager.bounds.origin.x != offset || pager.transform != .identity else {
+            reset()
+            activatePage(at: target)
+            return
+        }
+        let snap = UIViewPropertyAnimator(duration: 0.24, curve: .easeOut, animations: reset)
+        settling = snap
+        snap.addCompletion { [weak self] _ in
+            guard let self else { return }
+            self.settling = nil
+            if !self.closing { self.activatePage(at: target) }
+        }
+        snap.startAnimation()
     }
 
     private func updateChrome() {
@@ -213,20 +225,27 @@ final class ImagePreviewController: UIViewController, UIScrollViewDelegate, UIGe
         ])
     }
 
-    private func updateGestures() {
-        let canPage = items.count > 1 && currentPage?.blocksPaging != true
-        if pager.panGestureRecognizer.isEnabled != canPage { pager.panGestureRecognizer.isEnabled = canPage }
+    private var isInteracting: Bool { dragDirection != nil || settling != nil }
+
+    private func pageZoomChanged(at pageIndex: Int) {
+        guard pageIndex == index, currentPage?.blocksPaging == true,
+              let dragDirection, dragDirection != .ignored else { return }
+        // A second finger can start the native pinch even after the first finger
+        // moved. Restore the same page and suppress the rest of this drag.
+        self.dragDirection = .ignored
+        settle(on: index, animated: false)
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer === pull, !closing, !pager.isDragging, !pager.isDecelerating,
-              currentPage?.blocksPaging != true else { return false }
-        let velocity = pull.velocity(in: view)
-        return velocity.y > abs(velocity.x)
+        gestureRecognizer === drag && !closing && !isInteracting && pageSize.width > 0 && currentPage?.blocksPaging != true
+    }
+
+    func gestureRecognizer(_: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        other === currentPage?.pinchGestureRecognizer
     }
 
     func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        // Do not intercept controls (close, menu, retry) with the dismiss recognizer.
+        // Let controls, including retry, keep their own touch sequence.
         var target = touch.view
         while let descendant = target {
             if descendant is UIControl { return false }
@@ -235,19 +254,49 @@ final class ImagePreviewController: UIViewController, UIScrollViewDelegate, UIGe
         return true
     }
 
-    @objc private func pulledDown(_ gesture: UIPanGestureRecognizer) {
-        let distance = max(0, gesture.translation(in: view).y)
-        switch gesture.state {
-        case .changed:
-            pager.transform = CGAffineTransform(translationX: 0, y: distance)
-            view.backgroundColor = UIColor.black.withAlphaComponent(1 - min(0.65, distance / 360))
-        case .ended where distance > 110 || (distance > 40 && gesture.velocity(in: view).y > 650):
-            close()
-        case .ended, .cancelled, .failed:
-            UIView.animate(withDuration: 0.22, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-                self.pager.transform = .identity
-                self.view.backgroundColor = .black
+    @objc private func dragged(_ gesture: UIPanGestureRecognizer) {
+        let translation = gesture.translation(in: view)
+        let velocity = gesture.velocity(in: view)
+        if gesture.state == .began {
+            // Lock at the recognition threshold, never from a later change in velocity.
+            let initial = translation == .zero ? velocity : translation
+            if abs(initial.x) > abs(initial.y) {
+                dragDirection = items.count > 1 ? .horizontal : .ignored
+            } else {
+                dragDirection = initial.y > 0 ? .downward : .ignored
             }
+        }
+        guard let direction = dragDirection, !closing else { return }
+        switch gesture.state {
+        case .began, .changed:
+            switch direction {
+            case .horizontal:
+                let lower = frame(for: max(0, index - 1)).minX
+                let upper = frame(for: min(index + 1, items.count - 1)).minX
+                showPages(at: min(max(frame(for: index).minX - translation.x, lower), upper))
+            case .downward:
+                let distance = max(0, translation.y)
+                pager.transform = CGAffineTransform(translationX: 0, y: distance)
+                view.backgroundColor = UIColor.black.withAlphaComponent(1 - min(0.65, distance / 360))
+            case .ignored: break
+            }
+        case .ended:
+            dragDirection = nil
+            switch direction {
+            case .horizontal:
+                let distance = translation.x
+                let flick = abs(distance) > 24 && abs(velocity.x) > 500 && distance * velocity.x > 0
+                let delta = abs(distance) >= pageSize.width / 2 || flick ? (distance < 0 ? 1 : -1) : 0
+                settle(on: min(max(0, index + delta), items.count - 1), animated: true)
+            case .downward:
+                let distance = translation.y
+                if distance > 110 || (distance > 40 && velocity.y > 650) { close() }
+                else { settle(on: index, animated: true) }
+            case .ignored: break
+            }
+        case .cancelled, .failed:
+            dragDirection = nil
+            if direction != .ignored { settle(on: index, animated: true) }
         default: break
         }
     }
@@ -267,9 +316,8 @@ final class ImagePreviewController: UIViewController, UIScrollViewDelegate, UIGe
 
     private func move(by delta: Int) -> Bool {
         let target = index + delta
-        guard !pager.isDragging, !pager.isDecelerating, items.indices.contains(target), pageSize.width > 0 else { return false }
-        pager.setContentOffset(CGPoint(x: frame(for: target).minX, y: 0), animated: false)
-        activatePage(at: target)
+        guard !closing, !isInteracting, items.indices.contains(target), pageSize.width > 0 else { return false }
+        settle(on: target, animated: false)
         return true
     }
 
@@ -296,17 +344,7 @@ final class ImagePreviewController: UIViewController, UIScrollViewDelegate, UIGe
     }
 
     private func export(save: Bool) {
-        guard !closing, !pager.isDragging, !pager.isDecelerating, let page = currentPage else { return }
+        guard !closing, !isInteracting, let page = currentPage else { return }
         exportImage(data: page.originalData, fallback: page.standaloneImage, save: save, anchor: moreButton)
-    }
-}
-
-private final class ImagePreviewPager: UIScrollView {
-    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        if gestureRecognizer === panGestureRecognizer {
-            let velocity = panGestureRecognizer.velocity(in: self)
-            guard abs(velocity.x) > abs(velocity.y) else { return false }
-        }
-        return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
 }
