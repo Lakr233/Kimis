@@ -32,13 +32,15 @@ extension TextParser {
         return finalize(preflight)
     }
 
-    func compileNoteFooter(withNote note: Note) -> NSMutableAttributedString {
-        var strings: [NSMutableAttributedString] = [
-            compileDateFooter(withDate: note.date),
-        ]
+    func compileNoteFooter(withNote note: Note, includesDate: Bool = true) -> NSMutableAttributedString {
+        var strings: [NSMutableAttributedString] = []
+        if includesDate {
+            strings.append(compileDateFooter(withDate: note.date))
+        }
         if note.visibility.lowercased() != "public" {
             strings.append(createRestrictedVisibilityHint(size: size.foot))
         }
+        guard !strings.isEmpty else { return .init() }
         let preflight = connect(strings: strings, separator: " ")
         preflight.addAttributes([
             .font: getFont(size: size.foot, weight: weight.foot),

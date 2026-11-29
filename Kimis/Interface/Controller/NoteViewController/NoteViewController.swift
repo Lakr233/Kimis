@@ -70,7 +70,7 @@ class NoteViewController: ViewController, RouterDatable {
         )
     }
 
-    let tableView = NoteTableView()
+    let tableView = NoteTableView(option: .init(showsFocalNoteTimestamp: true))
 
     func makeProgressCover() {
         progressIndicator.startAnimating()

@@ -77,23 +77,38 @@ extension NoteTableView: UITableViewDelegate, UITableViewDataSource {
         return count
     }
 
+    private var focalNoteDate: Date? {
+        guard let row = context.first(where: { $0.kind == .full }),
+              let snapshot = row.snapshot as? NoteCell.FullCell.Snapshot,
+              snapshot.noteSnapshot.note.noteId == row.noteId
+        else { return nil }
+        return snapshot.noteSnapshot.note.date
+    }
+
     func tableView(_: UITableView, viewForFooterInSection _: Int) -> UIView? {
-        let count = itemCount
-        guard count > 0 || showsEmptyFooter else { return nil }
+        let title: String
+        if option.showsFocalNoteTimestamp {
+            guard let date = focalNoteDate else { return nil }
+            title = TextParser().compileDateFooter(withDate: date).string
+        } else {
+            let count = itemCount
+            guard count > 0 || showsEmptyFooter else { return nil }
+            title = count > 0 ? L10n.text("%d note(s)", count) : L10n.text("🥲 Nothing Here")
+        }
         guard let footer = dequeueReusableHeaderFooterView(
             withIdentifier: FooterCountView.identifier,
         ) as? FooterCountView else {
             return nil
         }
-        if count > 0 {
-            footer.set(title: L10n.text("%d note(s)", count))
-        } else {
-            footer.set(title: L10n.text("🥲 Nothing Here"))
-        }
+        footer.label.numberOfLines = option.showsFocalNoteTimestamp ? 0 : 1
+        footer.set(title: title)
         return footer
     }
 
     func tableView(_: UITableView, heightForFooterInSection _: Int) -> CGFloat {
+        if option.showsFocalNoteTimestamp {
+            return focalNoteDate == nil ? .leastNormalMagnitude : FooterCountView.footerHeight
+        }
         if !showsEmptyFooter, !context.contains(where: { !$0.kind.isSupplymentKind }) {
             return .leastNormalMagnitude
         }

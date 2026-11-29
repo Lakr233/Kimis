@@ -33,9 +33,11 @@ class NoteTableView: TableView {
 
     struct Option {
         let useBuiltinRender: Bool
+        let showsFocalNoteTimestamp: Bool
 
-        init(useBuiltinRender: Bool = true) {
+        init(useBuiltinRender: Bool = true, showsFocalNoteTimestamp: Bool = false) {
             self.useBuiltinRender = useBuiltinRender
+            self.showsFocalNoteTimestamp = showsFocalNoteTimestamp
         }
     }
 

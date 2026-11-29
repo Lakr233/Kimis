@@ -403,7 +403,7 @@ extension NoteView.Snapshot {
             height: renoteHeight > 0 ? renoteHeight : -verticalSpacing,
         )
 
-        let footerText = textParser.compileNoteFooter(withNote: note)
+        let footerText = textParser.compileNoteFooter(withNote: note, includesDate: false)
         let footerTextSize = footerText
             .measureHeight(usingWidth: width)
         let footerTextRect = CGRect(
@@ -418,7 +418,7 @@ extension NoteView.Snapshot {
         let reactionHeight: CGFloat = reactionSnapshot.height
         let reactionRect = CGRect(
             x: 0,
-            y: footerTextRect.maxY + verticalSpacing,
+            y: footerTextSize > 0 ? footerTextRect.maxY + verticalSpacing : footerTextRect.minY,
             width: width,
             height: reactionHeight > 0 ? reactionHeight : -verticalSpacing,
         )
