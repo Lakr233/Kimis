@@ -111,6 +111,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
     let titleLineHeight: CGFloat = 50
     private var rootHeaderCollapsed = false
+    private var defersEdgeToEdgeReturn = false
     private lazy var navigationTopBelowHeader = associatedNavigationController.view.topAnchor.constraint(equalTo: separator.bottomAnchor)
     private lazy var navigationTopAtSafeArea = associatedNavigationController.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
     private lazy var navigationTopAtEdge = associatedNavigationController.view.topAnchor.constraint(equalTo: view.topAnchor)
@@ -267,21 +268,50 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         associatedNavigationController.popViewController(animated: true)
     }
 
-    func navigationController(_: UINavigationController, willShow destination: UIViewController, animated: Bool) {
+    func navigationController(_ navigation: UINavigationController, willShow destination: UIViewController, animated: Bool) {
+        guard !defersEdgeToEdgeReturn else { return }
+        if animated, deferHeaderForEdgeToEdgeReturn(in: navigation, to: destination) { return }
         blurBackgroundColor.alpha = 1
         updateHeaderGeometry(for: destination, animated: animated)
         updateAppearances()
     }
 
     func navigationController(_: UINavigationController, didShow destination: UIViewController, animated _: Bool) {
+        guard !defersEdgeToEdgeReturn else { return }
         updateHeaderGeometry(for: destination, animated: false)
         updateAppearances()
     }
 
+    private func deferHeaderForEdgeToEdgeReturn(in navigation: UINavigationController, to destination: UIViewController) -> Bool {
+        guard hasSideMountedSystemBars, !rootHeaderCollapsed, collapsesHeader(for: destination),
+              let coordinator = navigation.transitionCoordinator,
+              coordinator.viewController(forKey: .to) === destination
+        else { return false }
+
+        // The embedded nav view is bottom-pinned. Moving its top to the edge during
+        // the slide can move UIKit's old-height transition content up and expose the bottom.
+        // Hold both the top anchor and the header that it depends on until the slide settles.
+        defersEdgeToEdgeReturn = true
+        let registered = coordinator.animate(alongsideTransition: { _ in }, completion: { [weak self] context in
+            guard let self, defersEdgeToEdgeReturn else { return }
+            defersEdgeToEdgeReturn = false
+            let visible = context.viewController(forKey: context.isCancelled ? .from : .to)
+            UIView.performWithoutAnimation {
+                self.updateHeaderGeometry(for: visible ?? self.associatedNavigationController.topViewController, animated: false)
+            }
+            updateAppearances()
+        })
+        if !registered { defersEdgeToEdgeReturn = false }
+        return registered
+    }
+
+    private func collapsesHeader(for destination: UIViewController?) -> Bool {
+        destination === viewControllers.first && (destination as? LLNavControllerAttachable)?.collapsesRootNavigationBar() == true
+    }
+
     private func updateHeaderGeometry(for destination: UIViewController?, animated: Bool) {
-        let isRoot = destination === viewControllers.first
-        let collapsed = isRoot && (destination as? LLNavControllerAttachable)?.collapsesRootNavigationBar() == true
-        let scrolls = isRoot && scrollHeaderHeight != nil
+        let collapsed = collapsesHeader(for: destination)
+        let scrolls = destination === viewControllers.first && scrollHeaderHeight != nil
         guard rootHeaderCollapsed != collapsed || scrollHeaderActive != scrolls else { return }
         rootHeaderCollapsed = collapsed
         scrollHeaderActive = scrolls
@@ -298,15 +328,16 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         view.layoutIfNeeded()
     }
 
+    private var hasSideMountedSystemBars: Bool {
+        if #available(iOS 27.1, *) {
+            return traitCollection.userInterfaceIdiom == .phone && traitCollection.verticalBarEdge != .unspecified
+        }
+        return false
+    }
+
     private func updateNavigationTop() {
         // On Duo with side-mounted system bars, a hidden root header should not still consume the top safe area.
-        let extendsToTop: Bool
-        if #available(iOS 27.1, *) {
-            extendsToTop = rootHeaderCollapsed && traitCollection.userInterfaceIdiom == .phone
-                && traitCollection.verticalBarEdge != .unspecified
-        } else {
-            extendsToTop = false
-        }
+        let extendsToTop = rootHeaderCollapsed && hasSideMountedSystemBars
         let top = if extendsToTop {
             navigationTopAtEdge
         } else if scrollHeaderActive {
@@ -399,6 +430,11 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         assert(!Thread.isMainThread)
         let sem = DispatchSemaphore(value: 0)
         withMainActor { [self] in
+            // The stack may already report the incoming root during an interactive pop.
+            guard !defersEdgeToEdgeReturn else {
+                sem.signal()
+                return
+            }
             if let boundaryView = associatedNavigationController.view.subviews[safe: 0] {
                 if boundaryView.clipsToBounds { boundaryView.clipsToBounds = false }
             }
