@@ -14,7 +14,7 @@ let package = Package(
     ],
     products: [.library(name: "Source", targets: ["Source"])],
     dependencies: [
-        .package(url: "https://github.com/stephencelis/SQLite.swift.git", allAvailable),
+        .package(url: "https://github.com/stephencelis/SQLite.swift.git", .upToNextMinor(from: "0.16.0")),
         .package(url: "https://github.com/malcommac/SwiftDate.git", allAvailable),
         .package(url: "https://github.com/marksands/BetterCodable.git", allAvailable),
     ],

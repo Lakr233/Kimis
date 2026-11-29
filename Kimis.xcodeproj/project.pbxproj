@@ -526,16 +526,15 @@
 			repositoryURL = "https://github.com/ktiays/GlyphixTextFx/";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 2.3.6;
+				minimumVersion = 2.3.7;
 			};
 		};
 		50BED21229277D7800C9D7E2 /* XCRemoteSwiftPackageReference "SnapKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/SnapKit/SnapKit.git";
 			requirement = {
-				kind = versionRange;
-				maximumVersion = 999.999.999;
-				minimumVersion = 0.0.0;
+				kind = upToNextMajorVersion;
+				minimumVersion = 6.0.0;
 			};
 		};
 		50BED21B29277E6500C9D7E2 /* XCRemoteSwiftPackageReference "SwifterSwift" */ = {
@@ -551,9 +550,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/SDWebImage/SDWebImage";
 			requirement = {
-				kind = versionRange;
-				maximumVersion = 999.999.999;
-				minimumVersion = 0.0.0;
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.21.7;
 			};
 		};
 		50BED22129277FE100C9D7E2 /* XCRemoteSwiftPackageReference "IQKeyboardManager" */ = {
@@ -578,7 +576,7 @@
 			repositoryURL = "https://github.com/LookInsideApp/LookInside-Release.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.2.2;
+				minimumVersion = 1.2.0;
 			};
 		};
 		FB1200000000000000000101 /* XCRemoteSwiftPackageReference "Litext" */ = {
@@ -586,7 +584,7 @@
 			repositoryURL = "https://github.com/Lakr233/Litext";
 			requirement = {
 				kind = exactVersion;
-				version = 3.6.7;
+				version = 3.7.0;
 			};
 		};
 		FB1200000000000000000301 /* XCRemoteSwiftPackageReference "ListViewKit" */ = {
@@ -594,7 +592,7 @@
 			repositoryURL = "https://github.com/Lakr233/ListViewKit";
 			requirement = {
 				kind = exactVersion;
-				version = 4.5.0;
+				version = 4.10.1;
 			};
 		};
 		FB1200000000000000000201 /* XCRemoteSwiftPackageReference "MarkdownView" */ = {
@@ -602,7 +600,7 @@
 			repositoryURL = "https://github.com/Lakr233/MarkdownView";
 			requirement = {
 				kind = exactVersion;
-				version = 4.8.5;
+				version = 4.8.7;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

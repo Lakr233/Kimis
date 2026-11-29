@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/unixzii/Choreographer",
       "state" : {
-        "revision" : "fa8cf25b0a16c499b299d357c1a64db6760a83ef",
-        "version" : "0.1.0"
+        "revision" : "04dc84bfe380b8c5910ed7d0607765fddedd0460",
+        "version" : "0.2.0"
       }
     },
     {
@@ -32,8 +32,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ktiays/GlyphixTextFx/",
       "state" : {
-        "revision" : "e1d0aa71c1849363a1bbef061d3d92f10481e62c",
-        "version" : "2.3.6"
+        "revision" : "0905b4b32a0eb5ef1937b79e5a39aec51ae50c2f",
+        "version" : "2.3.7"
       }
     },
     {
@@ -68,8 +68,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Lakr233/ListViewKit",
       "state" : {
-        "revision" : "89dbd39b0ca80ce4a1e30e49ada2cc24c880bd57",
-        "version" : "4.5.0"
+        "revision" : "05b825e0d5ec5899c57face0186e87af85b42f11",
+        "version" : "4.10.1"
       }
     },
     {
@@ -77,8 +77,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Lakr233/Litext",
       "state" : {
-        "revision" : "4b7c30867d59f366bfa4037895ef95eb872b47c9",
-        "version" : "3.6.7"
+        "revision" : "0c789d2c8eda7f8574175b8e75a39088295579aa",
+        "version" : "3.7.0"
       }
     },
     {
@@ -86,8 +86,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/LookInsideApp/LookInside-Release.git",
       "state" : {
-        "revision" : "73cab4bc34ffcdc0ec9fadb5b81d9a8c49a36c93",
-        "version" : "0.2.9"
+        "revision" : "11167f6117ef01ea4a3d03e27d55f514403071e6",
+        "version" : "1.2.0"
       }
     },
     {
@@ -104,8 +104,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Lakr233/MarkdownView",
       "state" : {
-        "revision" : "3941f1857005d648f452fd1bfbdbe01d37961fd2",
-        "version" : "4.8.5"
+        "revision" : "c8c029d7f50998554d6ef863b894e329def82ccb",
+        "version" : "4.8.7"
       }
     },
     {
@@ -113,8 +113,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ktiays/Respring",
       "state" : {
-        "revision" : "5efa8274a25dc44e418b3695f9fcfea9ef771087",
-        "version" : "1.0.0"
+        "revision" : "12235ff6f69764340cbf3d808526f004461966d4",
+        "version" : "1.2.0"
       }
     },
     {
@@ -122,8 +122,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SDWebImage/SDWebImage",
       "state" : {
-        "revision" : "34cf2423a2c4088d06a3b08655603b5bc3eeeb3a",
-        "version" : "5.21.2"
+        "revision" : "2de3a496eaf6df9a1312862adcfd54acd73c39c0",
+        "version" : "5.21.7"
       }
     },
     {
@@ -131,8 +131,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SnapKit/SnapKit.git",
       "state" : {
-        "revision" : "2842e6e84e82eb9a8dac0100ca90d9444b0307f4",
-        "version" : "5.7.1"
+        "revision" : "e27a338a03a5f388de759da63f9baf7988ed9e00",
+        "version" : "6.0.0"
       }
     },
     {
@@ -149,8 +149,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/stephencelis/SQLite.swift.git",
       "state" : {
-        "revision" : "392dd6058624d9f6c5b4c769d165ddd8c7293394",
-        "version" : "0.15.4"
+        "revision" : "964c300fb0736699ce945c9edb56ecd62eba27a3",
+        "version" : "0.16.0"
       }
     },
     {
@@ -169,15 +169,6 @@
       "state" : {
         "revision" : "88754449ab766a739610b660e117762115fabc9c",
         "version" : "1.7.6"
-      }
-    },
-    {
-      "identity" : "swift-toolchain-sqlite",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/swiftlang/swift-toolchain-sqlite",
-      "state" : {
-        "revision" : "b626d3002773b1a1304166643e7f118f724b2132",
-        "version" : "1.0.4"
       }
     },
     {
@@ -212,8 +203,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ktiays/With",
       "state" : {
-        "revision" : "d8788e5c3733f5b8f12582487f508e6f9617e7ab",
-        "version" : "2.1.0"
+        "revision" : "98edf55b91436b2c13a76fc2b66dc3b34627d8d4",
+        "version" : "2.1.5"
       }
     }
   ],
