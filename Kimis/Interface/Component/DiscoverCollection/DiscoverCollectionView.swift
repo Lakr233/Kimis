@@ -15,7 +15,8 @@ final class DiscoverCollectionView: UICollectionView {
             let columns = traits.preferredContentSizeCategory.isAccessibilityCategory ? 1
                 : min(4, max(1, Int((width - 2 * sideInset + spacing) / (minimumTileWidth + spacing))))
             let height = NSCollectionLayoutDimension.estimated(64)
-            let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: height))
+            let tileWidth = max(1, floor((width - 2 * sideInset - CGFloat(columns - 1) * spacing) / CGFloat(columns)))
+            let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .absolute(tileWidth), heightDimension: height))
             let group = NSCollectionLayoutGroup.horizontal(
                 layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: height),
                 repeatingSubitem: item,
