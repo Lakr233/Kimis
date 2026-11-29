@@ -145,7 +145,7 @@ class MKImageRenderView: UIView {
     private var imageURL: URL?
     var onPreview: ((UIImage?) -> Void)?
     var isPreviewAllowed: Bool { imageURL != nil && sensitiveButton.isHidden }
-    let previewButton = UIButton()
+    let previewButton: UIButton = TimelineAwareImagePreviewButton(frame: .zero)
     let sensitiveButton = SpoilerView()
 
     init() {

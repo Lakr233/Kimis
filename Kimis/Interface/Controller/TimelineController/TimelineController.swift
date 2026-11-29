@@ -633,3 +633,60 @@ private final class TimelinePager: UIScrollView {
         }
     }
 }
+
+/// A feed tile can be wider than a swipe. Touch-up-inside alone is not a tap,
+/// especially when the pager moves the button underneath the finger.
+final class TimelineAwareImagePreviewButton: UIButton, UIGestureRecognizerDelegate {
+    private var timelinePager: TimelinePager? {
+        var ancestor = superview
+        while let view = ancestor {
+            if let pager = view as? TimelinePager { return pager }
+            ancestor = view.superview
+        }
+        return nil
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        tap.allowedPressTypes = []
+        tap.delegate = self
+        addGestureRecognizer(tap)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    func gestureRecognizer(_: UIGestureRecognizer, shouldReceive _: UITouch) -> Bool {
+        guard let pager = timelinePager else { return false }
+        // A contact that catches the moving pager is not an image tap, even
+        // if it stops deceleration before lifting. Evaluate each new touch.
+        return !pager.isDragging && !pager.isDecelerating
+    }
+
+    func gestureRecognizer(_: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+        guard let pager = timelinePager, let scrollView = other.view as? UIScrollView,
+              other === scrollView.panGestureRecognizer else { return false }
+        return scrollView === pager || scrollView.superview is TimelineFeedView
+    }
+
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        guard isEnabled, let pager = timelinePager, !pager.isDragging, !pager.isDecelerating,
+              point(inside: tap.location(in: self), with: nil) else { return }
+        sendActions(for: .touchUpInside)
+    }
+
+    override func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) {
+        // In the timeline, only the tap recognizer may turn a physical touch
+        // into a button action. Keep keyboard/programmatic activation native.
+        if event?.type == .touches, timelinePager != nil { return }
+        super.sendAction(action, to: target, for: event)
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard timelinePager != nil else { return super.accessibilityActivate() }
+        guard isEnabled else { return false }
+        sendActions(for: .touchUpInside)
+        return true
+    }
+}
