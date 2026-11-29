@@ -19,7 +19,6 @@ class SearchController: ViewController {
 
     private struct Shortcut {
         let title: String
-        let icon: String
         let destination: () -> UIViewController
     }
 
@@ -51,18 +50,18 @@ class SearchController: ViewController {
 
     private lazy var shortcuts: [Shortcut] = {
         var entries: [Shortcut] = [
-            .init(title: NSLocalizedString("Trending", comment: "Navigation title and section header for trending content"), icon: "number", destination: {
+            .init(title: NSLocalizedString("Trending", comment: "Navigation title and section header for trending content"), destination: {
                 let controller = HashtagTrendController()
                 controller.usesReadableContentWidth = true
                 return controller
             }),
-            .init(title: NSLocalizedString("Popular Users", comment: "Discover row for popular users"), icon: "person.2", destination: { [showsBookmarks] in
+            .init(title: NSLocalizedString("Popular Users", comment: "Discover row for popular users"), destination: { [showsBookmarks] in
                 if showsBookmarks { return SmallUsersListController() }
                 return LargeUsersListController()
             }),
         ]
         if showsBookmarks {
-            entries.append(.init(title: NSLocalizedString("Favorites", comment: "Discover row and screen title for favorited notes"), icon: "bookmark", destination: { BookmarkController() }))
+            entries.append(.init(title: NSLocalizedString("Favorites", comment: "Discover row and screen title for favorited notes"), destination: { BookmarkController() }))
         }
         return entries
     }()
@@ -571,8 +570,6 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
         cell.backgroundColor = .systemBackground
         var configuration = UIButton.Configuration.tinted()
         configuration.title = shortcut.title
-        configuration.image = UIImage(systemName: shortcut.icon)
-        configuration.imagePadding = 8
         configuration.contentInsets = .init(top: 8, leading: 12, bottom: 8, trailing: 12)
         configuration.titleLineBreakMode = .byWordWrapping
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
