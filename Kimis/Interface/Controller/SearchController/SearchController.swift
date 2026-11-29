@@ -216,7 +216,9 @@ class SearchController: ViewController {
         super.viewDidLayoutSubviews()
         updateControlsHeight()
         let browseView = landing.collectionView
-        guard browsing, let target = pendingBrowseOffset, browseView.bounds.height > 0 else { return }
+        guard browsing, !restoreFocus, !searchBar.searchTextField.isFirstResponder,
+              let target = pendingBrowseOffset, browseView.bounds.height > 0
+        else { return }
         browseView.layoutIfNeeded()
         let maximum = max(0, browseView.contentSize.height - browseView.bounds.height)
         // A replacement controller (e.g. Duo compact ↔ regular) may not have loaded its sections yet.
@@ -608,6 +610,7 @@ extension SearchController: UISearchBarDelegate {
     func searchBarTextDidBeginEditing(_ searchBar: UISearchBar) { searchBar.setShowsCancelButton(true, animated: true) }
     func searchBarTextDidEndEditing(_ searchBar: UISearchBar) {
         searchBar.setShowsCancelButton(false, animated: true)
+        if pendingBrowseOffset != nil { view.setNeedsLayout() }
         if composing, searchBar.searchTextField.markedTextRange == nil { editingChanged() }
     }
     func searchBar(_: UISearchBar, textDidChange _: String) { editingChanged() }

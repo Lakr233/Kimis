@@ -252,7 +252,12 @@ private class SideBarControlPanelView: UIView {
             {
                 nav.associatedNavigationController.popToRootViewController(animated: true)
             } else if let nav = lookup as? LLNavController {
-                nav.associatedNavigationController.popToRootViewController(animated: true)
+                let navigation = nav.associatedNavigationController
+                if let search = navigation.topViewController as? SearchController {
+                    search.scrollToTop()
+                } else {
+                    navigation.popToRootViewController(animated: true)
+                }
             } else if let nav = lookup as? UINavigationController {
                 nav.popToRootViewController(animated: true)
             }
