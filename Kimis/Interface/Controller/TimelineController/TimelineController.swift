@@ -31,6 +31,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     private var needsEndpointUpdate = false
     private var needsSelectionReveal = false
     private weak var firstFramePage: FeedPage?
+    private var firstFrameDeadline: DispatchWorkItem?
 
     private var headerOffset: CGFloat = 0
     private var previousScrollPosition: CGFloat?
@@ -48,7 +49,10 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    deinit { swipeSettlementTimer?.invalidate() }
+    deinit {
+        swipeSettlementTimer?.invalidate()
+        firstFrameDeadline?.cancel()
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -72,7 +76,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
             make.top.leading.trailing.equalTo(view.safeAreaLayoutGuide)
         }
         tabStrip.snp.makeConstraints { make in make.edges.equalToSuperview() }
-        tabStrip.onSelect = { [weak self] endpoint in self?.select(endpoint, animated: true) }
+        tabStrip.onSelect = { [weak self] endpoint in self?.select(endpoint, animated: true, userInitiated: true) }
 
         if extendsFeedToTopEdge {
             // Continue the visible tab chrome above the safe-area-pinned controls without intercepting touches.
@@ -92,13 +96,13 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         }
         pager.onWindowChanged = { [weak self] attached in
             self?.setShowing(attached)
-            if attached { self?.startFirstFrameCoverIfNeeded() }
+            if attached { self?.updateFirstFrameCover() }
         }
         pager.onAccessibilityPage = { [weak self] step in
             guard let self, let selectedEndpoint,
                   let index = visualEndpoints.firstIndex(of: selectedEndpoint),
                   let next = visualEndpoints[safe: index + step] else { return false }
-            select(next, animated: false)
+            select(next, animated: false, userInitiated: true)
             UIAccessibility.post(notification: .pageScrolled, argument: next.timelineTabTitle)
             return true
         }
@@ -164,7 +168,6 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         isShowing = showing
         if showing {
             updateEndpoints()
-            startFirstFrameCoverIfNeeded()
         } else {
             endFirstFrameCover()
             updatePageActivity()
@@ -175,15 +178,29 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         }
     }
 
-    private func startFirstFrameCoverIfNeeded() {
-        guard isShowing, let scene = pager.window?.windowScene?.delegate as? SceneDelegate,
-              scene.takeTimelineFirstFrameCover(),
-              let selectedEndpoint, let page = pages[selectedEndpoint] else { return }
+    private func updateFirstFrameCover() {
+        guard isShowing, let scene = pager.window?.windowScene?.delegate as? SceneDelegate else { return }
+        let page = selectedEndpoint.flatMap { pages[$0] }
+        if firstFrameDeadline == nil {
+            // A temporarily unavailable selection must not use the scene's one shot.
+            guard page != nil, scene.takeTimelineFirstFrameCover() else { return }
+            let deadline = DispatchWorkItem { [weak self] in self?.endFirstFrameCover() }
+            firstFrameDeadline = deadline
+            // Automatic capability fallback can move the cover, but never restart this clock.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: deadline)
+        }
+        guard page !== firstFramePage else { return }
+        firstFramePage?.endFirstFrameCover()
         firstFramePage = page
-        page.beginFirstFrameCover()
+        page?.beginFirstFrameCover { [weak self, weak page] in
+            guard let self, let page, firstFramePage === page else { return }
+            endFirstFrameCover()
+        }
     }
 
     private func endFirstFrameCover() {
+        firstFrameDeadline?.cancel()
+        firstFrameDeadline = nil
         firstFramePage?.endFirstFrameCover()
         firstFramePage = nil
     }
@@ -232,18 +249,25 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         select(source?.timelineEndpoint, animated: false)
     }
 
-    private func select(_ endpoint: Endpoint?, animated: Bool) {
+    private func select(_ endpoint: Endpoint?, animated: Bool, userInitiated: Bool = false) {
         if let endpoint, !endpoints.contains(endpoint) { return }
         let interruptedSwipe = swipeInProgress
         if interruptedSwipe { endSwipe() }
         let changed = selectedEndpoint != endpoint
-        if changed {
-            endFirstFrameCover()
-            previousScrollPosition = nil
-        }
+        if changed { previousScrollPosition = nil }
         selectedEndpoint = endpoint
         let table = endpoint.flatMap { preparePage(for: $0)?.table }
         updatePageActivity()
+        if changed, userInitiated {
+            // A user-driven switch is never a new first frame, even if the
+            // window became available just before this interaction.
+            if table != nil, let scene = pager.window?.windowScene?.delegate as? SceneDelegate {
+                _ = scene.takeTimelineFirstFrameCover()
+            }
+            endFirstFrameCover()
+        } else {
+            updateFirstFrameCover()
+        }
         if changed, let table { updateHeader(for: table.scrollView) }
         if changed {
             tabStrip.updateSelection(endpoint, animated: animated)
@@ -436,7 +460,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         let endpoint = width > 0 ? order[safe: Int((pager.contentOffset.x / width).rounded())] : nil
         endSwipe()
         if let endpoint, endpoint != selectedEndpoint, source?.availableTimelineEndpoints.contains(endpoint) == true {
-            select(endpoint, animated: false)
+            select(endpoint, animated: false, userInitiated: true)
         } else {
             positionPager(animated: false)
         }
@@ -455,7 +479,7 @@ private final class FeedPage: UIView {
     let table: TimelineFeedView
     private let guider = NoteTableView.NewItemGuider()
     private let feedStatus: TimelineFeedStatusView
-    private var firstFrameDeadline: DispatchWorkItem?
+    private var onFirstFrameReady: (() -> Void)?
     private var checksFirstFrame = false
 
     init(timeline: TimelineSource) {
@@ -474,24 +498,18 @@ private final class FeedPage: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    deinit { firstFrameDeadline?.cancel() }
-
-    func beginFirstFrameCover() {
+    func beginFirstFrameCover(onReady: @escaping () -> Void) {
+        onFirstFrameReady = onReady
         feedStatus.setFirstFrameCovered(true)
         table.accessibilityElementsHidden = true
         table.onRenderCommitted = { [weak self] in self?.checkFirstFrameSoon() }
         feedStatus.onTerminalStatus = { [weak self] in self?.checkFirstFrameSoon() }
-        let deadline = DispatchWorkItem { [weak self] in self?.endFirstFrameCover() }
-        firstFrameDeadline = deadline
-        // Only a backstop for slow fetches or a backend that never mounts a row.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: deadline)
         checkFirstFrameSoon()
     }
 
     func endFirstFrameCover() {
-        guard let deadline = firstFrameDeadline else { return }
-        deadline.cancel()
-        firstFrameDeadline = nil
+        guard onFirstFrameReady != nil else { return }
+        onFirstFrameReady = nil
         table.onRenderCommitted = nil
         feedStatus.onTerminalStatus = nil
         table.accessibilityElementsHidden = false
@@ -499,16 +517,16 @@ private final class FeedPage: UIView {
     }
 
     private func checkFirstFrameSoon() {
-        guard firstFrameDeadline != nil, !checksFirstFrame else { return }
+        guard onFirstFrameReady != nil, !checksFirstFrame else { return }
         checksFirstFrame = true
         // Let the patch, anchor restoration, and status publisher all commit
         // before inspecting what is actually mounted in the viewport.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             checksFirstFrame = false
-            guard firstFrameDeadline != nil, window != nil, !feedStatus.bounds.isEmpty else { return }
+            guard let onFirstFrameReady, window != nil, !feedStatus.bounds.isEmpty else { return }
             if feedStatus.hasTerminalStatus || table.hasLaidOutFirstFrame {
-                endFirstFrameCover()
+                onFirstFrameReady()
             }
         }
     }

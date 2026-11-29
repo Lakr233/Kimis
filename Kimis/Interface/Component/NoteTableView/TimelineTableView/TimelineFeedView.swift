@@ -570,14 +570,20 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         scrollView.layoutIfNeeded()
         let viewport = scrollView.bounds.inset(by: scrollView.adjustedContentInset)
         guard !viewport.isEmpty else { return false }
-        var hasVisibleNote = false
+        var hasVisibleRow = false
         forEachMountedPresenter { presenter in
-            guard !hasVisibleNote, case .note = presenter.timelineID, presenter.window != nil,
+            guard !hasVisibleRow, presenter.window != nil,
                   presenter.convert(presenter.bounds, to: scrollView).intersects(viewport) else { return }
-            presenter.layoutIfNeeded()
-            hasVisibleNote = !presenter.container.bounds.isEmpty
+            switch presenter.timelineID {
+            case .note, .gap:
+                // A restored viewport can legitimately contain only a gap.
+                presenter.layoutIfNeeded()
+                hasVisibleRow = !presenter.container.bounds.isEmpty
+            case .separator, nil:
+                break
+            }
         }
-        return hasVisibleNote
+        return hasVisibleRow
     }
 
     private func restorePendingViewport() {
