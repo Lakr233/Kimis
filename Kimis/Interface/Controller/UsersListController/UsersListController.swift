@@ -19,13 +19,7 @@ class UsersListController: ViewController {
             if users != oldValue { collectionView.reloadData() }
         }
     }
-    private lazy var userRegistration = UICollectionView.CellRegistration<PopularUserCell, UserProfile> { [weak self] cell, _, user in
-        cell.configure(user: user)
-        cell.onSelect = { [weak self] in
-            guard let self else { return }
-            ControllerRouting.pushing(tag: .user, referencer: collectionView, associatedData: user.userId)
-        }
-    }
+    private static let userReuseIdentifier = "PopularUserCell"
     @Published var isLoading: Bool = false
 
     let refreshBarItem = UIView()
@@ -41,6 +35,7 @@ class UsersListController: ViewController {
         title = NSLocalizedString("Users", comment: "Navigation title for popular users list")
 
         collectionView.footerText = NSLocalizedString("No Users", comment: "Empty state footer when a user list is empty")
+        collectionView.register(PopularUserCell.self, forCellWithReuseIdentifier: Self.userReuseIdentifier)
         collectionView.delegate = self
         collectionView.dataSource = self
         view.addSubview(collectionView)
@@ -120,7 +115,14 @@ extension UsersListController: UICollectionViewDataSource, UICollectionViewDeleg
     }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        collectionView.dequeueConfiguredReusableCell(using: userRegistration, for: indexPath, item: users[indexPath.item])
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: Self.userReuseIdentifier, for: indexPath) as! PopularUserCell
+        let user = users[indexPath.item]
+        cell.configure(user: user)
+        cell.onSelect = { [weak self] in
+            guard let self else { return }
+            ControllerRouting.pushing(tag: .user, referencer: self.collectionView, associatedData: user.userId)
+        }
+        return cell
     }
 
     func collectionView(_: UICollectionView, viewForSupplementaryElementOfKind _: String, at indexPath: IndexPath) -> UICollectionReusableView {
