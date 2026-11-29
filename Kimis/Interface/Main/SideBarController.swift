@@ -30,6 +30,24 @@ class SideBarController: ViewController, UINavigationControllerDelegate {
         get { _contentController }
     }
 
+    var activeSearch: SearchController? {
+        let nav = (contentController as? LLSplitController)?.leftController as? LLNavController
+        return nav?.associatedNavigationController.topViewController as? SearchController
+    }
+
+    func restoreSearch(_ snapshot: SearchController.Snapshot) {
+        loadViewIfNeeded()
+        let index = SideBarControlPanelView.searchIndex
+        guard let split = controlPanel.controlList[safe: index]?.controller as? LLSplitController,
+              let nav = split.leftController as? LLNavController,
+              let search = nav.viewControllers.first as? SearchController
+        else { return }
+        search.restore(snapshot)
+        nav.associatedNavigationController.popToRootViewController(animated: false)
+        contentController = split
+        controlPanel.highLightIndex = index
+    }
+
     init() {
         controlPanel = .init()
         let controller: UIViewController
@@ -84,6 +102,8 @@ class SideBarController: ViewController, UINavigationControllerDelegate {
 }
 
 private class SideBarControlPanelView: UIView {
+    static let searchIndex = 1
+
     let controlList: [SideBarControlPanelView.PanelButton]
 
     var highLightIndex: Int = -1 {
@@ -121,10 +141,7 @@ private class SideBarControlPanelView: UIView {
                 image: .fluent(.home_filled),
             ),
             .init(
-                target: { LLSplitController(
-                    left: LLNavController(rootViewController: SearchController(showsTrendsShortcut: true)),
-                    right: LLNavController(rootViewController: LargeUsersListController()),
-                ) },
+                target: { SideBarControlPanelView.makeMainScene(SearchController(showsBookmarks: false)) },
                 image: .fluent(.search_filled),
             ),
             .init(

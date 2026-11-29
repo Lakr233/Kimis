@@ -7,6 +7,9 @@
 
 import UIKit
 
+/// A surface that owns its own keyboard focus (including taps handled by UIKit controls).
+protocol KeepsKeyboardOnTap: AnyObject {}
+
 extension UIViewController {
     func platformSetup() {
         view.clipsToBounds = false
@@ -34,12 +37,18 @@ extension UIViewController {
     }
 
     func hideKeyboardWhenTappedAround() {
-        let tap = UITapGestureRecognizer(target: self, action: #selector(UIViewController.dismissKeyboard))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(UIViewController.dismissKeyboardFromTap(_:)))
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
     }
 
-    @objc func dismissKeyboard() {
+    @objc private func dismissKeyboardFromTap(_ tap: UITapGestureRecognizer) {
+        var target = view.hitTest(tap.location(in: view), with: nil)
+        while let hit = target {
+            if hit is KeepsKeyboardOnTap { return }
+            if hit === view { break }
+            target = hit.superview
+        }
         view.endEditing(true)
     }
 

@@ -57,6 +57,7 @@ private extension Network.RequestTarget {
         case .following_requests_cancel: SourceTest.test_203_api_following.self
         case .following_invalidate: SourceTest.test_203_api_following.self
         case .users: SourceTest.test_203_api_following.self
+        case .users_search: SearchRequestTests.testUserSearchContractAndUnavailableResponse.self
         case .users_report_abuse: SourceTest.test_215_report_abuse.self
         case .user_show: SourceTest.test_203_api_following.self
         case .users_followers: SourceTest.test_203_api_following.self

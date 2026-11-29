@@ -181,25 +181,23 @@ class RootController: ViewController {
             return
         }
         if shouldUseLargeUI() {
-            if controller?.isKind(of: SideBarController.self) ?? false { } else {
-                if let large = largeController {
-                    controller = large
-                } else {
-                    let c = SideBarController()
-                    controller = c
-                    largeController = c
-                }
-            }
+            guard !(controller is SideBarController) else { return }
+            let oldSearch = (controller as? TabBarController)?.activeSearch
+            let snapshot = oldSearch?.makeSnapshot()
+            oldSearch?.suspendSearch()
+            let large = largeController ?? SideBarController()
+            largeController = large
+            if let snapshot { large.restoreSearch(snapshot) }
+            controller = large
         } else {
-            if controller?.isKind(of: TabBarController.self) ?? false { } else {
-                if let small = smallController {
-                    controller = small
-                } else {
-                    let c = TabBarController()
-                    controller = c
-                    smallController = c
-                }
-            }
+            guard !(controller is TabBarController) else { return }
+            let oldSearch = (controller as? SideBarController)?.activeSearch
+            let snapshot = oldSearch?.makeSnapshot()
+            oldSearch?.suspendSearch()
+            let small = smallController ?? TabBarController()
+            smallController = small
+            if let snapshot { small.restoreSearch(snapshot) }
+            controller = small
         }
     }
 

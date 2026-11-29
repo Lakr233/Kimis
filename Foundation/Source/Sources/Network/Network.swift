@@ -43,6 +43,7 @@ public class Network {
         case following_invalidate
 
         case users
+        case users_search
         case users_report_abuse
         case users_followers
         case users_following
@@ -111,6 +112,7 @@ public class Network {
         // MARK: - USER
 
         .users: .init(path: "/users", method: .post),
+        .users_search: .init(path: "/users/search", method: .post),
         .users_report_abuse: .init(path: "/users/report-abuse", method: .post),
         .users_followers: .init(path: "/users/followers", method: .post),
         .users_following: .init(path: "/users/following", method: .post),
@@ -181,6 +183,10 @@ public extension Network {
 
     func prepareRequest(for target: RequestTarget) -> URLRequest {
         assert(!Thread.isMainThread)
+        return makeAPIRequest(for: target)
+    }
+
+    internal func makeAPIRequest(for target: RequestTarget) -> URLRequest {
         let info = obtainEndpointInfo(for: target)
         let url = base
             .appendingPathComponent("api")

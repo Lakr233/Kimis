@@ -13,6 +13,23 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
     weak var source: Source? = Account.shared.source
     var cancellable: Set<AnyCancellable> = []
 
+    private static let searchIndex = 1
+
+    var activeSearch: SearchController? {
+        (selectedViewController as? UINavigationController)?.topViewController as? SearchController
+    }
+
+    func restoreSearch(_ snapshot: SearchController.Snapshot) {
+        loadViewIfNeeded()
+        guard let nav = viewControllers?[safe: Self.searchIndex] as? UINavigationController,
+              let search = nav.viewControllers.first as? SearchController
+        else { return }
+        search.restore(snapshot)
+        nav.popToRootViewController(animated: false)
+        selectedIndex = Self.searchIndex
+        previousSelection = Self.searchIndex
+    }
+
     private let settingsItemController = UIViewController()
     private var previousSelection = 0
     private var closedDuoRail: ClosedDuoRail?
