@@ -106,16 +106,16 @@ extension PostEditorAttachmentView {
             }
             var menus: [UIAction] = []
             if attachment?.isSensitive ?? false {
-                menus.append(UIAction(title: "Unmark Sensitive", image: UIImage(systemName: "eye"), handler: { _ in
+                menus.append(UIAction(title: NSLocalizedString("Unmark as Sensitive", comment: "Menu action to remove sensitive content flag from an attachment"), image: UIImage(systemName: "eye"), handler: { _ in
                     self.updateAttachment(isSensitive: false)
                 }))
             } else {
-                menus.append(UIAction(title: "Mark Sensitive", image: UIImage(systemName: "eye.slash"), handler: { _ in
+                menus.append(UIAction(title: NSLocalizedString("Mark as Sensitive", comment: "Menu action to mark an attachment as sensitive content"), image: UIImage(systemName: "eye.slash"), handler: { _ in
                     self.updateAttachment(isSensitive: true)
                 }))
             }
             menus.append(
-                UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive, handler: { _ in
+                UIAction(title: NSLocalizedString("Delete", comment: "Generic destructive delete action"), image: UIImage(systemName: "trash"), attributes: .destructive, handler: { _ in
                     post.attachments.remove(at: indexPath.row)
                 }),
             )
@@ -127,7 +127,7 @@ extension PostEditorAttachmentView {
                   let post = representedPost,
                   let attachment
             else { return }
-            let alert = UIAlertController(title: "⏳", message: "Updating this attachment", preferredStyle: .alert)
+            let alert = UIAlertController(title: "⏳", message: NSLocalizedString("Updating attachment…", comment: "Progress alert message while updating an attachment"), preferredStyle: .alert)
             parentViewController?.present(alert, animated: true)
             DispatchQueue.global().async {
                 defer { withMainActor {

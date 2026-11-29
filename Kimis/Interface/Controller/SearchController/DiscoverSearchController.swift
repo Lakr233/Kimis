@@ -27,8 +27,8 @@ class DiscoverSearchController: ViewController {
     }
 
     static let sections: [DiscoverSection] = [
-        .init(title: L10n.text("Collections"), elements: [
-            .init(title: L10n.text("Bookmark"), icon: "bookmark.fill", action: { anchor in
+        .init(title: NSLocalizedString("Collections", comment: "Discover section header for saved collections"), elements: [
+            .init(title: NSLocalizedString("Favorites", comment: "Discover row and screen title for favorited notes"), icon: "bookmark.fill", action: { anchor in
                 if let nav = anchor.navigationController {
                     nav.pushViewController(BookmarkController(), animated: true)
                 } else {
@@ -36,15 +36,15 @@ class DiscoverSearchController: ViewController {
                 }
             }),
         ]),
-        .init(title: L10n.text("Trending"), elements: [
-            .init(title: L10n.text("Popular Hashtags"), icon: "number", action: { anchor in
+        .init(title: NSLocalizedString("Trending", comment: "Navigation title and section header for trending content"), elements: [
+            .init(title: NSLocalizedString("Popular Hashtags", comment: "Discover row for trending hashtags"), icon: "number", action: { anchor in
                 if let nav = anchor.navigationController {
                     nav.pushViewController(HashtagTrendController(), animated: true)
                 } else {
                     anchor.present(next: HashtagTrendController())
                 }
             }),
-            .init(title: L10n.text("Popular Users"), icon: "person.2.fill", action: { anchor in
+            .init(title: NSLocalizedString("Popular Users", comment: "Discover row for popular users"), icon: "person.2.fill", action: { anchor in
                 if let nav = anchor.navigationController {
                     nav.pushViewController(SmallUsersListController(), animated: true)
                 } else {
@@ -56,7 +56,7 @@ class DiscoverSearchController: ViewController {
 
     init() {
         super.init(nibName: nil, bundle: nil)
-        title = L10n.text("Discover")
+        title = NSLocalizedString("Discover", comment: "Navigation title for the Discover screen")
     }
 
     @available(*, unavailable)

@@ -106,10 +106,10 @@ extension AttachUploadController.UploadRequest {
 extension AttachUploadController.UploadRequest.Status {
     var title: String {
         switch self {
-        case .pending: L10n.text("Pending")
-        case .uploading: L10n.text("Uploading")
-        case .done: L10n.text("Uploaded")
-        case .failed: L10n.text("Failed")
+        case .pending: NSLocalizedString("Pending", comment: "Upload queue status when waiting to start")
+        case .uploading: NSLocalizedString("Uploading…", comment: "Upload queue status while uploading")
+        case .done: NSLocalizedString("Uploaded", comment: "Upload queue status after upload finishes")
+        case .failed: NSLocalizedString("Failed", comment: "Upload queue status when upload fails")
         }
     }
 

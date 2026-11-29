@@ -15,7 +15,7 @@ import UniformTypeIdentifiers
 extension PostEditorToolbarView {
     func createButtonsForPictureAttachment() -> [ToolItemButton] { [
         ToolItemButton(post: post, toolMenu: [
-            .init(icon: .init(systemName: "camera"), text: "Camera") { _, anchor in
+            .init(icon: .init(systemName: "camera"), text: NSLocalizedString("Camera", comment: "Toolbar menu item to capture photo or video with camera")) { _, anchor in
                 AVCaptureDevice.requestAccess(for: .video) { _ in
                     withMainActor {
                         let ctrl = UIImagePickerController()
@@ -28,7 +28,7 @@ extension PostEditorToolbarView {
                     }
                 }
             },
-            .init(icon: .init(systemName: "photo.on.rectangle"), text: "Photo Library", action: { _, anchor in
+            .init(icon: .init(systemName: "photo.on.rectangle"), text: NSLocalizedString("Photo Library", comment: "Toolbar menu item to pick photos from Photo Library"), action: { _, anchor in
                 var config = PHPickerConfiguration(photoLibrary: .shared())
                 config.selectionLimit = 16
                 let controller = PHPickerViewController(configuration: config)
@@ -66,8 +66,8 @@ extension PostEditorToolbarView: PHPickerViewControllerDelegate, UIImagePickerCo
             DispatchQueue.global().async {
                 var progressAlert: UIAlertController?
                 if !resolveCompleted { withMainActor {
-                    let alert = UIAlertController(title: "⏳", message: L10n.text("Exporting selected items"), preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel) { _ in
+                    let alert = UIAlertController(title: "⏳", message: NSLocalizedString("Exporting selected items…", comment: "Progress alert message while preparing selected photos/files"), preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel) { _ in
                         resolveCanceled = true
                     })
                     self.parentViewController?.present(alert, animated: true)
@@ -121,7 +121,12 @@ extension PostEditorToolbarView: PHPickerViewControllerDelegate, UIImagePickerCo
                 objectSem.wait()
             }
             if !resolveCanceled, urls.count != results.count {
-                presentError(L10n.text("%d item(s) failed to load", urls.count - results.count))
+                presentError(
+                    String.localizedStringWithFormat(
+                        NSLocalizedString("%lld items failed to load", comment: "Error toast when some selected photos or files failed to load"),
+                        Int64(abs(results.count - urls.count)),
+                    ),
+                )
             }
         }
     }

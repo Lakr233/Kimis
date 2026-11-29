@@ -21,7 +21,7 @@ class SearchController: ViewController {
 
     init() {
         super.init(nibName: nil, bundle: nil)
-        title = L10n.text("Search")
+        title = NSLocalizedString("Search", comment: "Navigation title for the Search screen")
     }
 
     @available(*, unavailable)
@@ -44,7 +44,7 @@ class SearchController: ViewController {
         searchBarContainer.layer.cornerRadius = IH.contentCornerRadius
         searchBarContainer.clipsToBounds = true
 
-        searchBar.placeholder = L10n.text("Search Anything")
+        searchBar.placeholder = NSLocalizedString("Search notes, users, and hashtags", comment: "Placeholder text in the main search bar")
         searchBar.backgroundColor = .clear
         searchBar.backgroundImage = .init()
         searchBar.snp.makeConstraints { make in

@@ -70,8 +70,8 @@ func presentError(_ error: Error) {
 
 func presentConfirmation(message: String, onConfim: (() -> Void)? = nil, onCancel: (() -> Void)? = nil, refView: UIView? = nil) {
     let alert = UIAlertController(title: message, message: nil, preferredStyle: .alert)
-    alert.addAction(UIAlertAction(title: "YES", style: .destructive, handler: { _ in onConfim?() }))
-    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel, handler: { _ in onCancel?() }))
+    alert.addAction(UIAlertAction(title: NSLocalizedString("Yes", comment: "Confirmation alert positive action"), style: .destructive, handler: { _ in onConfim?() }))
+    alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel, handler: { _ in onCancel?() }))
     let controller = (refView?.window ?? UIWindow.mainWindow)?.topController
     controller?.present(alert, animated: true)
 }

@@ -71,8 +71,7 @@ private extension AppTask {
             }
 
             let content = UNMutableNotificationContent()
-            content.title = "\(parser.trimToPlainText(from: user.name)) \(notification.type.title)"
-                .capitalized
+            content.title = notification.type.pushTitle(userName: parser.trimToPlainText(from: user.name))
             content.body = noteBody.string
             content.sound = .default
             print(

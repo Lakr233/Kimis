@@ -52,7 +52,7 @@ class ImagePreviewController: QLPreviewController, QLPreviewControllerDataSource
             .appendingPathExtension(image.sd_imageFormat.possiblePathExtension)
         try? data.write(to: tempLocation, options: .atomic)
         guard FileManager.default.fileExists(atPath: tempLocation.path) else {
-            presentError(L10n.text("Unable to Load Data"))
+            presentError(NSLocalizedString("Unable to load data", comment: "Error toast when image preview data cannot be loaded"))
             return
         }
         targetLocation = tempLocation

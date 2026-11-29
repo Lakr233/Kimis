@@ -23,7 +23,7 @@ Kimis is a client for [Misskey](https://github.com/misskey-dev/misskey) built wi
 - [x] supports dark mode
 - [ ] supports multiple accounts
 - [ ] ~~chat support~~ (was removed from Misskey)
-- [x] i18n (currently supported languages: English, Japanese, Chinese)
+- [x] i18n (currently supported languages: English, Simplified Chinese, Traditional Chinese, Japanese, Korean, German, French, Spanish, Vietnamese)
 
 Previously, Kimis supports all instance from Misskey 12+, but due to the change of emoji API, Kimis now only supports Misskey 13+. You can still login to Misskey 12+ instance, but you will not be able to see emoji.
 

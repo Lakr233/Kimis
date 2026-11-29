@@ -44,7 +44,7 @@ class SettingController: ViewController {
 
     init() {
         super.init(nibName: nil, bundle: nil)
-        title = L10n.text("Setting")
+        title = NSLocalizedString("Settings", comment: "Navigation title for the Settings screen")
     }
 
     @available(*, unavailable)
@@ -100,62 +100,65 @@ class SettingController: ViewController {
 
     func prepareNewDataSource() {
         var result = [TableSection]()
-        result.append(.init(title: L10n.text("Account"), elements: [
+        result.append(.init(title: NSLocalizedString("Account", comment: "Settings section title for account info"), elements: [
             .init {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
                 cell.textLabel?.text = Account.shared.source?.user.absoluteUsername
                 return cell
             } action: { _ in
                 UIPasteboard.general.string = Account.shared.source?.user.absoluteUsername
-                presentMessage(L10n.text("Copied"))
+                presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
             },
             .init {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                let unknown = L10n.text("Unknown")
-                cell.textLabel?.text = L10n.text("%@", Account.shared.source?.user.userId ?? unknown)
+                let unknown = NSLocalizedString("Unknown", comment: "Fallback label when a value is unknown")
+                cell.textLabel?.text = Account.shared.source?.user.userId ?? unknown
                 return cell
             } action: { _ in
                 UIPasteboard.general.string = Account.shared.source?.user.userId
-                presentMessage(L10n.text("Copied"))
+                presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
             },
             .init {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Sign Out")
+                cell.textLabel?.text = NSLocalizedString("Sign Out", comment: "Button to sign out of the current account")
                 cell.textLabel?.textColor = .systemPink
                 return cell
             } action: { tableView in
-                let alert = UIAlertController(title: "⚠️", message: L10n.text("Are you sure you want to sign out?"), preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: L10n.text("Sign Out"), style: .destructive) { _ in
+                let alert = UIAlertController(title: "⚠️", message: NSLocalizedString("Are you sure you want to sign out?", comment: "Confirmation alert before signing out"), preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: NSLocalizedString("Sign Out", comment: "Button to sign out of the current account"), style: .destructive) { _ in
                     if let id = Account.shared.source?.receiptId {
                         Account.shared.delete(receiptID: id)
                     }
                     Account.shared.deactivateCurrent()
                 })
-                alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+                alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel))
                 tableView.parentViewController?.present(alert, animated: true)
             },
         ]))
-        result.append(.init(title: L10n.text("Instance"), elements: [
+        result.append(.init(title: NSLocalizedString("Server", comment: "Settings section title for Misskey server info"), elements: [
             .init {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
                 cell.textLabel?.text = Account.shared.source?.instance.name
                 return cell
             } action: { _ in
                 UIPasteboard.general.string = Account.shared.source?.instance.name
-                presentMessage(L10n.text("Copied"))
+                presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
             },
             .init {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                let unknown = L10n.text("Unknown")
-                cell.textLabel?.text = L10n.text("Version: %@", Account.shared.source?.instance.version ?? unknown)
+                let unknown = NSLocalizedString("Unknown", comment: "Fallback label when a value is unknown")
+                cell.textLabel?.text = String.localizedStringWithFormat(
+                    NSLocalizedString("Version: %@", comment: "Server Misskey software version row in Settings"),
+                    Account.shared.source?.instance.version ?? unknown,
+                )
                 return cell
             } action: { _ in
                 UIPasteboard.general.string = Account.shared.source?.instance.version
-                presentMessage(L10n.text("Copied"))
+                presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
             },
             .init {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Contact Maintainer")
+                cell.textLabel?.text = NSLocalizedString("Contact Maintainer", comment: "Settings row to email the Misskey server maintainer")
                 cell.textLabel?.textColor = .accent
                 return cell
             } action: { _ in
@@ -163,14 +166,14 @@ class SettingController: ViewController {
                       str.isValidEmail,
                       let url = URL(string: "mailto:\(str)")
                 else {
-                    presentError(L10n.text("Not available on this instance"))
+                    presentError(NSLocalizedString("Not available on this server", comment: "Error toast when maintainer email or policy URL is missing on the server"))
                     return
                 }
                 UIApplication.shared.open(url)
             },
             .init {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Open Instance's Policy")
+                cell.textLabel?.text = NSLocalizedString("Server Policy", comment: "Settings row to open the Misskey server's terms of service or policy")
                 cell.textLabel?.textColor = .accent
                 return cell
             } action: { _ in
@@ -178,36 +181,39 @@ class SettingController: ViewController {
                       let url = URL(string: str),
                       url.scheme?.lowercased().hasPrefix("http") ?? false
                 else {
-                    presentError(L10n.text("Not available on this instance"))
+                    presentError(NSLocalizedString("Not available on this server", comment: "Error toast when maintainer email or policy URL is missing on the server"))
                     return
                 }
                 UIApplication.shared.open(url)
             },
             .init {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Update Metadata")
+                cell.textLabel?.text = NSLocalizedString("Update Metadata", comment: "Settings row to refresh cached Misskey server metadata")
                 cell.textLabel?.textColor = .accent
                 return cell
             } action: { _ in
-                presentMessage(L10n.text("Updating Instance Metadata"))
+                presentMessage(NSLocalizedString("Updating Server Metadata…", comment: "Status toast while refreshing Misskey server metadata"))
                 DispatchQueue.global().async {
                     Account.shared.source?.populateInstanceInfo(forceUpdate: true)
-                    presentMessage(L10n.text("Instance Metadata Updated"))
+                    presentMessage(NSLocalizedString("Server Metadata Updated", comment: "Status toast after refreshing Misskey server metadata"))
                 }
             },
         ]))
-        result.append(.init(title: L10n.text("Application"), elements: [
+        result.append(.init(title: NSLocalizedString("App", comment: "Settings section title for application info"), elements: [
             .init {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("App Version: %@", appVersion)
+                cell.textLabel?.text = String.localizedStringWithFormat(
+                    NSLocalizedString("App Version: %@", comment: "App version row in Settings"),
+                    appVersion,
+                )
                 return cell
             } action: { _ in
                 UIPasteboard.general.string = appVersion
-                presentMessage(L10n.text("Copied"))
+                presentMessage(NSLocalizedString("Copied", comment: "Toast message shown after copying text to clipboard"))
             },
             .init {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("License")
+                cell.textLabel?.text = NSLocalizedString("License", comment: "Settings row and screen title for software license")
                 cell.textLabel?.textColor = .accent
                 return cell
             } action: { tableView in
@@ -219,7 +225,7 @@ class SettingController: ViewController {
             },
             .init(configure: {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Get Source Code")
+                cell.textLabel?.text = NSLocalizedString("Source Code", comment: "Settings row to open Kimis GitHub repository")
                 cell.textLabel?.textColor = .accent
                 return cell
             }, action: { _ in
@@ -227,14 +233,14 @@ class SettingController: ViewController {
             }),
             .init(configure: {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Report Problem")
+                cell.textLabel?.text = NSLocalizedString("Report a Problem", comment: "Settings row to open GitHub issues page")
                 cell.textLabel?.textColor = .accent
                 return cell
             }, action: { _ in
                 UIApplication.shared.open(issueUrl)
             }),
         ]))
-        result.append(.init(title: L10n.text("Misc"), elements: [
+        result.append(.init(title: NSLocalizedString("Other", comment: "Settings section title for miscellaneous actions"), elements: [
             //            .init {
 //                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
 //                cell.textLabel?.text = "Access In Browser"
@@ -249,7 +255,7 @@ class SettingController: ViewController {
 //            },
             .init {
                 let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                cell.textLabel?.text = L10n.text("Clear Cache")
+                cell.textLabel?.text = NSLocalizedString("Clear Cache", comment: "Settings row to clear cached images and temporary files")
                 cell.textLabel?.textColor = .accent
                 return cell
             } action: { _ in
@@ -257,10 +263,10 @@ class SettingController: ViewController {
                 SDImageCache.shared.clearDisk()
                 try? FileManager.default.removeItem(at: temporaryDirectory)
                 try? FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
-                presentMessage(L10n.text("Cache Cleared"))
+                presentMessage(NSLocalizedString("Cache Cleared", comment: "Status toast shown after clearing cache"))
             },
         ]))
-        result.append(.init(title: L10n.text("Thanks"), elements:
+        result.append(.init(title: NSLocalizedString("Acknowledgements", comment: "Settings section title for contributor credits"), elements:
             thanks.map { item -> TableSection.TableElement in
                 .init {
                     let cell = UITableViewCell(style: .default, reuseIdentifier: nil)

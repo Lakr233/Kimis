@@ -30,7 +30,7 @@ class AttachUploadController: ViewController {
 
         super.init(nibName: nil, bundle: nil)
 
-        title = L10n.text("Upload")
+        title = NSLocalizedString("Upload", comment: "Navigation title for attachment upload screen")
         tableView.delegate = self
         tableView.dataSource = self
 
@@ -51,7 +51,7 @@ class AttachUploadController: ViewController {
         }
         tableView.reloadData()
 
-        navigationItem.leftBarButtonItem = UIBarButtonItem(title: L10n.text("Cancel"), style: .plain, target: self, action: #selector(cancelUpload))
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .plain, target: self, action: #selector(cancelUpload))
 
         for request in requests {
             request.updated
@@ -74,14 +74,14 @@ class AttachUploadController: ViewController {
 
     @objc func cancelUpload() {
         isQuerying = true
-        let alert = UIAlertController(title: "⚠️", message: L10n.text("Are you sure you want to cancel upload?"), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: L10n.text("Cancel Upload"), style: .destructive, handler: { _ in
+        let alert = UIAlertController(title: "⚠️", message: NSLocalizedString("Are you sure you want to cancel the upload?", comment: "Confirmation alert before canceling attachment uploads"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel Upload", comment: "Destructive button to cancel attachment uploads"), style: .destructive, handler: { _ in
             self.canceled = true
             self.cleanUp()
             self.dismiss(animated: true)
             self.isQuerying = false
         }))
-        alert.addAction(UIAlertAction(title: L10n.text("No"), style: .cancel, handler: { _ in
+        alert.addAction(UIAlertAction(title: NSLocalizedString("No", comment: "Confirmation alert negative action"), style: .cancel, handler: { _ in
             self.isQuerying = false
         }))
         present(alert, animated: true)

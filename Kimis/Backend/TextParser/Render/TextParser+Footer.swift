@@ -50,14 +50,26 @@ extension TextParser {
     func compileVoteFooter(withPoll vote: Note.Poll) -> NSMutableAttributedString {
         var connectors: [String] = []
         connectors.append(
-            "\(vote.multiple ? "Multiple" : "Single") Vote",
+            vote.multiple
+                ? NSLocalizedString("Multiple Choice", comment: "Poll type allowing multiple selections")
+                : NSLocalizedString("Single Choice", comment: "Poll type allowing a single selection"),
         )
         if let expire = vote.expiresAt {
-            connectors.append("Expire " + compile(date: expire))
+            connectors.append(
+                String.localizedStringWithFormat(
+                    NSLocalizedString("Expires %@", comment: "Poll footer expiration time; %@ is a formatted date or time"),
+                    compile(date: expire),
+                ),
+            )
         } else {
-            connectors.append("Long Term")
+            connectors.append(NSLocalizedString("No Expiration", comment: "Poll duration label when a poll never expires"))
         }
-        connectors.append("\(vote.totalVotes) vote(s)")
+        connectors.append(
+            String.localizedStringWithFormat(
+                NSLocalizedString("%lld votes", comment: "Total number of votes cast in a poll"),
+                Int64(vote.totalVotes),
+            ),
+        )
         let preflight = connect(strings: connectors.map { .init(string: $0) }, separator: " - ")
         preflight.addAttributes([
             .font: getFont(size: size.foot, weight: weight.foot),

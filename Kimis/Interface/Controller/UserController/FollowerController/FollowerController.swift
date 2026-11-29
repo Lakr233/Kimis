@@ -37,7 +37,7 @@ class FollowerController: ViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        title = L10n.text("Follower")
+        title = NSLocalizedString("Followers", comment: "Navigation title for the followers list")
 
         tableView.refreshControl = refreshControl
         view.addSubview(tableView)

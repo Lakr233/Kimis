@@ -37,7 +37,7 @@ class FollowingController: ViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        title = L10n.text("Following")
+        title = NSLocalizedString("Following", comment: "Profile button label and list title for accounts being followed")
 
         tableView.refreshControl = refreshControl
         view.addSubview(tableView)

@@ -54,9 +54,9 @@ extension UserViewController {
         let segmentStack = UIStackView()
         let separator = UIView()
 
-        let segmentNoteButton = SegmentButton(title: L10n.text("Note"))
-        let segmentRepliesButton = SegmentButton(title: L10n.text("w/ Replies"))
-        let segmentMediaButton = SegmentButton(title: L10n.text("Media"))
+        let segmentNoteButton = SegmentButton(title: NSLocalizedString("Notes", comment: "User profile segment tab for notes"))
+        let segmentRepliesButton = SegmentButton(title: NSLocalizedString("Replies", comment: "User profile segment tab for notes including replies"))
+        let segmentMediaButton = SegmentButton(title: NSLocalizedString("Media", comment: "User profile segment tab for notes with media attachments"))
 
         let progressView = UIActivityIndicatorView()
         let failureIcon = UIImageView()
@@ -86,7 +86,7 @@ extension UserViewController {
             failureIcon.contentMode = .scaleAspectFit
             failureIcon.tintColor = .systemBlackAndWhite
 
-            failureHint.text = L10n.text("Unknown/Network Error Occurred")
+            failureHint.text = NSLocalizedString("A network error occurred.", comment: "Error message when loading a user profile fails")
             failureHint.minimumScaleFactor = 0.5
             failureHint.numberOfLines = 1
             failureHint.textColor = .systemBlackAndWhite
@@ -98,7 +98,7 @@ extension UserViewController {
                 .foregroundColor: UIColor.accent,
                 .underlineStyle: NSUnderlineStyle.single.rawValue,
             ]
-            let text = NSMutableAttributedString(string: L10n.text("Retry"), attributes: underline)
+            let text = NSMutableAttributedString(string: NSLocalizedString("Retry", comment: "Button to retry loading a failed request"), attributes: underline)
             retryButton.setAttributedTitle(text, for: .normal)
 
             avatarImageView.layer.borderWidth = 2

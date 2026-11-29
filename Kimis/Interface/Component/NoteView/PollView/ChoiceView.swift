@@ -132,11 +132,11 @@ extension PollView {
             withUIKitAnimation { self.backgroundColor = Self.defaultBackgroundColor }
 
             let alert = UIAlertController(
-                title: L10n.text("Vote"),
-                message: L10n.text("Are you sure you want to vote for %@?", element.text),
+                title: NSLocalizedString("Vote", comment: "Alert title confirming a poll vote"),
+                message: String.localizedStringWithFormat(NSLocalizedString("Are you sure you want to vote for %@?", comment: "Confirmation alert message for voting on a poll choice; %@ is the choice text"), element.text),
                 preferredStyle: .alert,
             )
-            alert.addAction(UIAlertAction(title: L10n.text("Yes"), style: .default, handler: { [weak self] _ in
+            alert.addAction(UIAlertAction(title: NSLocalizedString("Yes", comment: "Confirmation alert positive action"), style: .default, handler: { [weak self] _ in
                 print("[*] vote note \(noteId) idx \(idx)")
                 self?.isVoting = true
                 DispatchQueue.global().async {
@@ -146,7 +146,7 @@ extension PollView {
                     }
                 }
             }))
-            alert.addAction(UIAlertAction(title: L10n.text("No"), style: .cancel))
+            alert.addAction(UIAlertAction(title: NSLocalizedString("No", comment: "Confirmation alert negative action"), style: .cancel))
             parentViewController?.present(alert, animated: true)
         }
     }

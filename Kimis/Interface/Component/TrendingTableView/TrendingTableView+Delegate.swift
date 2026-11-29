@@ -33,9 +33,9 @@ extension TrendingTableView: UITableViewDelegate, UITableViewDataSource {
             return nil
         }
         if _source.count > 0 {
-            footer.set(title: L10n.text("%d trending hashtag(s)", _source.count))
+            footer.set(title: String.localizedStringWithFormat(NSLocalizedString("%lld trending hashtags", comment: "Pluralized footer count of trending hashtags"), Int64(_source.count)))
         } else {
-            footer.set(title: L10n.text("No Trending Data"))
+            footer.set(title: NSLocalizedString("No Trending Hashtags", comment: "Empty state footer when there are no trending hashtags"))
         }
         return footer
     }

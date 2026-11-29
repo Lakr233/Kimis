@@ -87,7 +87,7 @@ class AttachmentDrivePicker: ViewController {
         }
         navigationItem.leftBarButtonItems = [
             .init(
-                title: L10n.text("Cancel"),
+                title: NSLocalizedString("Cancel", comment: "Generic cancel button"),
                 style: .plain,
                 target: self,
                 action: #selector(cancelButtonTapped),
@@ -95,7 +95,7 @@ class AttachmentDrivePicker: ViewController {
         ]
         navigationItem.rightBarButtonItems = [
             .init(
-                title: L10n.text("Done"),
+                title: NSLocalizedString("Done", comment: "Generic done button"),
                 style: .done,
                 target: self,
                 action: #selector(doneButtonTapped),
@@ -106,9 +106,12 @@ class AttachmentDrivePicker: ViewController {
 
     func updateTitle() {
         if selection.isEmpty {
-            title = L10n.text("Drive File")
+            title = NSLocalizedString("Drive Files", comment: "Misskey Drive file picker title and toolbar menu item")
         } else {
-            title = "Drive File - (\(selection.count))"
+            title = String.localizedStringWithFormat(
+                NSLocalizedString("Drive Files (%lld)", comment: "Navigation title for Misskey Drive file picker showing selected file count"),
+                Int64(selection.count),
+            )
         }
     }
 
@@ -130,11 +133,11 @@ class AttachmentDrivePicker: ViewController {
             dismiss()
             return
         }
-        let alert = UIAlertController(title: "⚠️", message: L10n.text("Are you sure you want to go back?"), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: L10n.text("Go Back"), style: .destructive, handler: { _ in
+        let alert = UIAlertController(title: "⚠️", message: NSLocalizedString("Are you sure you want to go back?", comment: "Confirmation prompt when dismissing the Drive file picker with active selections"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Go Back", comment: "Confirmation button to go back and discard selection"), style: .destructive, handler: { _ in
             self.dismiss()
         }))
-        alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel))
         present(alert, animated: true)
     }
 

@@ -61,7 +61,7 @@ class EmojiPickerView: UIView, UISearchBarDelegate {
 
         searchBar.backgroundColor = .clear
         searchBar.backgroundImage = UIImage()
-        searchBar.placeholder = L10n.text("Search Emoji")
+        searchBar.placeholder = NSLocalizedString("Search Emoji", comment: "Placeholder in emoji picker search bar")
         searchBar.searchTextField.autocorrectionType = .no
         searchBar.searchTextField.autocapitalizationType = .none
         searchBar.delegate = self

@@ -102,9 +102,9 @@ class UserSimpleBannerListTableView: TableView, UITableViewDelegate, UITableView
             return nil
         }
         if _source.count > 0 {
-            footer.set(title: L10n.text("%d users(s)", _source.count))
+            footer.set(title: String.localizedStringWithFormat(NSLocalizedString("%lld users", comment: "Pluralized count of users"), Int64(_source.count)))
         } else {
-            footer.set(title: L10n.text("No User Data"))
+            footer.set(title: NSLocalizedString("No Users", comment: "Empty state footer when a user list is empty"))
         }
         return footer
     }

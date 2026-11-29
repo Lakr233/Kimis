@@ -175,7 +175,7 @@ private class WelcomeController: WelcomeStackController {
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.isEditable = false
-        view.text = L10n.text("Welcome to Misskey")
+        view.text = NSLocalizedString("Welcome to Misskey", comment: "Onboarding first screen heading")
         view.textColor = .systemBlackAndWhite
         view.font = .systemFont(ofSize: 24, weight: .semibold)
         view.textAlignment = .center
@@ -191,7 +191,7 @@ private class WelcomeController: WelcomeStackController {
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.isEditable = false
-        view.text = L10n.text("Misskey is an open source, decentralized social media platform.")
+        view.text = NSLocalizedString("Misskey is an open-source, decentralized social media platform.", comment: "Onboarding first screen description")
         view.font = .systemFont(ofSize: 16, weight: .regular)
         view.textColor = .systemBlackAndWhite.withAlphaComponent(0.75)
         view.textAlignment = .center
@@ -205,10 +205,10 @@ private class WelcomeController: WelcomeStackController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        title = L10n.text("Welcome")
+        title = NSLocalizedString("Welcome", comment: "Navigation title for onboarding welcome screen")
         disableNavTitle()
 
-        nextButton.setTitle(L10n.text("Next"), for: .normal)
+        nextButton.setTitle(NSLocalizedString("Next", comment: "Onboarding button to advance to the next step"), for: .normal)
         nextButton.tapped {
             self.navigationController?.pushViewController(self.nextController, animated: true)
         }
@@ -252,7 +252,7 @@ private class FinalController: WelcomeStackController {
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.isEditable = false
-        view.text = L10n.text("You're all set!")
+        view.text = NSLocalizedString("You're all set!", comment: "Onboarding final screen heading")
         view.textColor = .systemBlackAndWhite
         view.font = .systemFont(ofSize: 24, weight: .semibold)
         view.textAlignment = .center
@@ -268,7 +268,7 @@ private class FinalController: WelcomeStackController {
         view.backgroundColor = .clear
         view.textContainerInset = .zero
         view.isEditable = false
-        view.text = L10n.text("Initial setup completed! Congregations!")
+        view.text = NSLocalizedString("Setup is complete. You're ready to start using Misskey.", comment: "Onboarding final screen description")
         view.font = .systemFont(ofSize: 16, weight: .regular)
         view.textColor = .systemBlackAndWhite.withAlphaComponent(0.75)
         view.textAlignment = .center
@@ -289,7 +289,7 @@ private class FinalController: WelcomeStackController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        title = L10n.text("All Set")
+        title = NSLocalizedString("All Set", comment: "Navigation title for onboarding completion screen")
         disableNavTitle()
 
         view.addSubview(confettiView)
@@ -298,7 +298,7 @@ private class FinalController: WelcomeStackController {
             make.edges.equalToSuperview()
         }
 
-        nextButton.setTitle(L10n.text("Done"), for: .normal)
+        nextButton.setTitle(NSLocalizedString("Done", comment: "Generic done button"), for: .normal)
         nextButton.tapped {
             AppConfig.current.introductionCompleted = true
             self.navigationController?.dismiss(animated: true)

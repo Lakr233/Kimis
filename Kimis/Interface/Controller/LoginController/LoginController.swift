@@ -35,7 +35,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
 
     let labelWelcome: UILabel = {
         let ret = UILabel()
-        ret.text = L10n.text("Login")
+        ret.text = NSLocalizedString("Sign In", comment: "Title of the sign-in screen")
         ret.textAlignment = .center
         ret.font = .systemFont(ofSize: 24, weight: .semibold)
         ret.textColor = UIColor(light: .black, dark: .white)
@@ -48,7 +48,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
         ret.autocapitalizationType = .none
         ret.autocorrectionType = .no
         ret.textContentType = .URL
-        ret.placeholder = L10n.text("[Host] eg: misskey.io (not username)")
+        ret.placeholder = NSLocalizedString("Host, e.g. misskey.io (not username)", comment: "Placeholder for server host text field on sign-in screen")
         ret.textColor = .accent
         ret.returnKeyType = .done
         ret.layer.cornerRadius = 8
@@ -58,7 +58,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
 
     let labelLoginHint: UILabel = {
         let ret = UILabel()
-        ret.text = L10n.text("Host Address")
+        ret.text = NSLocalizedString("Server Address", comment: "Label above the server host text field on sign-in screen")
         ret.textColor = .gray
         ret.font = .systemFont(ofSize: 16, weight: .semibold)
         ret.textAlignment = .left
@@ -67,7 +67,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
 
     let labelHTTPSNotice: UILabel = {
         let ret = UILabel()
-        ret.text = L10n.text("[https] is required and used for security reason")
+        ret.text = NSLocalizedString("HTTPS is required for security.", comment: "Footnote below server host text field explaining HTTPS requirement")
         ret.textColor = .gray
         ret.font = .systemFont(ofSize: 12, weight: .regular)
         ret.textAlignment = .center
@@ -76,7 +76,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
 
     let buttonLearnMore: UIButton = {
         let ret = UIButton()
-        ret.setTitle(L10n.text("Get One"), for: .normal)
+        ret.setTitle(NSLocalizedString("Learn More", comment: "Button on sign-in screen linking to Misskey info"), for: .normal)
         ret.setTitleColor(.accent, for: .normal)
         ret.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
         return ret
@@ -101,7 +101,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
 
     let buttonAcknowledge: UIButton = {
         let ret = UIButton()
-        ret.setTitle(L10n.text("Made with love by @Lakr233"), for: .normal)
+        ret.setTitle(NSLocalizedString("Made with love by @Lakr233", comment: "Developer credit footer button on sign-in screen"), for: .normal)
         ret.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
         ret.setTitleColor(.systemGray3, for: .normal)
         return ret
@@ -116,7 +116,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
 
     let buttonCancel: UIButton = {
         let button = UIButton()
-        button.setTitle(L10n.text("Cancel Login"), for: .normal)
+        button.setTitle(NSLocalizedString("Cancel Sign In", comment: "Button to cancel an in-progress sign-in"), for: .normal)
         button.setTitleColor(.systemPink, for: .normal)
         button.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
         button.alpha = 0
@@ -159,7 +159,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
         updateCompactHeightLayout()
 
         navigationItem.leftBarButtonItem = .init(
-            title: L10n.text("Cancel"),
+            title: NSLocalizedString("Cancel", comment: "Generic cancel button"),
             style: .plain,
             target: self,
             action: #selector(dismissController),
@@ -342,24 +342,27 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
         guard !inputUrl.contains("/"),
               let host = URL(string: "https://" + inputUrl)?.host
         else {
-            presentError(L10n.text("Invalid Host"))
+            presentError(NSLocalizedString("Invalid Host", comment: "Error toast when the entered server host is invalid"))
             return
         }
         guard let challenge = LoginChallenge(host: host) else {
-            presentError(L10n.text("Invalid Request"))
+            presentError(NSLocalizedString("Invalid Request", comment: "Error toast when creating a sign-in request fails"))
             assertionFailure() // checked host before
             return
         }
 
         let alert = UIAlertController(
-            title: L10n.text("You are connecting to\nhttps://%@", challenge.requestHost),
-            message: L10n.text("Please sign in with your username and password there, and authorize this session with Misskey OAuth."),
+            title: String.localizedStringWithFormat(
+                NSLocalizedString("You are connecting to\nhttps://%@", comment: "Alert title before opening Misskey OAuth; %@ is the server hostname"),
+                challenge.requestHost,
+            ),
+            message: NSLocalizedString("Sign in with your username and password on the next page to authorize Kimis.", comment: "Alert message explaining Misskey OAuth sign-in"),
             preferredStyle: .alert,
         )
-        alert.addAction(UIAlertAction(title: L10n.text("Continue"), style: .default, handler: { [weak self] _ in
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Continue", comment: "Alert button to proceed to OAuth sign-in"), style: .default, handler: { [weak self] _ in
             self?.processedToLogin(withSession: challenge)
         }))
-        alert.addAction(UIAlertAction(title: L10n.text("Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Generic cancel button"), style: .cancel))
         present(alert, animated: true)
     }
 
@@ -398,7 +401,7 @@ private class RealLoginController: ViewController, UITextFieldDelegate {
                     Account.shared.activate(receiptID: receipt.id)
                     self.dismiss(animated: true)
                 } else {
-                    presentError(L10n.text("Login Challenge Failed"))
+                    presentError(NSLocalizedString("Sign-In Failed", comment: "Error toast when OAuth sign-in does not succeed"))
                 }
             }
         }

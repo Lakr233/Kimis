@@ -20,7 +20,7 @@ class TimelineController: ViewController {
 
     init() {
         super.init(nibName: nil, bundle: nil)
-        title = L10n.text("Timeline")
+        title = NSLocalizedString("Timeline", comment: "Navigation title for the Timeline screen")
     }
 
     @available(*, unavailable)
