@@ -25,7 +25,7 @@ class PostButton: UIView {
         }
         addSubview(button)
         button.isAccessibilityElement = true
-        button.accessibilityLabel = NSLocalizedString("Post", comment: "Compose button accessibility label")
+        button.accessibilityLabel = NSLocalizedString("New Note", comment: "Compose button accessibility label")
         button.addTarget(self, action: #selector(preparePost), for: .touchUpInside)
 
         button.snp.makeConstraints { make in
