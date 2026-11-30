@@ -13,6 +13,7 @@ import Foundation
 public class Network {
     public let base: URL
     public internal(set) var credential: String
+    internal var makeRequestSession = URLSession.newEphemeral
 
     public let errorMessage: PassthroughSubject<String, Never> = .init()
 
@@ -245,7 +246,7 @@ public extension Network {
 
     func makeRequest(
         with request: URLRequest,
-        with session: URLSession = .newEphemeral(),
+        with overrideSession: URLSession? = nil,
         setTask: (URLSessionDataTask) -> Void = { _ in },
         reportErrors: Bool = true,
         completion: @escaping (Data) -> Void,
@@ -273,6 +274,7 @@ public extension Network {
             request.httpBody = "{}".data(using: .utf8)
         }
 
+        let session = overrideSession ?? makeRequestSession()
         let sem = DispatchSemaphore(value: 0)
         let task = session.dataTask(with: request) { data, response, error in
             defer { sem.signal() }

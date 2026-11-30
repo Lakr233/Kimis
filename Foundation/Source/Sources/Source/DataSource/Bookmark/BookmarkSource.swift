@@ -22,6 +22,7 @@ public class BookmarkSource: ObservableObject {
     }
 
     var throttle = Date(timeIntervalSince1970: 0)
+    private var nextUntilId: String?
 
     private var ticket: UUID? {
         didSet { updating = ticket != nil }
@@ -39,47 +40,37 @@ public class BookmarkSource: ObservableObject {
     }
 
     public func fetchMoreBookmark() {
-        guard ticket == nil, throttle.timeIntervalSinceNow < 0 else { return }
-        let ticket = UUID()
-        self.ticket = ticket
-        let untilId = dataSource.last
-        let orig = dataSource
-        DispatchQueue.global().async {
-            var throttleNext: TimeInterval = 2
-            defer {
-                self.ticket = nil
-                self.throttle = Date() + throttleNext
-            }
-
-            let result = self.ctx?.req.requestForUserFavorites(untilId: untilId)
-            if result?.isEmpty ?? false { throttleNext = 10 }
-
-            var builder = orig
-            var deduplicate = Set<NoteID>(orig)
-            for item in result ?? [] where !deduplicate.contains(item) {
-                builder.append(item)
-                deduplicate.insert(item)
-            }
-
-            guard self.ticket == ticket else { return }
-            self.dataSource = builder
-        }
+        fetchBookmark(reload: false, force: false)
     }
 
     public func reloadBookmark(force: Bool = false) {
+        fetchBookmark(reload: true, force: force)
+    }
+
+    private func fetchBookmark(reload: Bool, force: Bool) {
         guard ticket == nil, throttle.timeIntervalSinceNow < 0 || force else { return }
         let ticket = UUID()
         self.ticket = ticket
+        // Cached note IDs cannot seed a favorite cursor. Start at the head until we have a wire cursor.
+        let untilId = reload ? nil : nextUntilId
+        let orig = untilId == nil ? [] : dataSource
         DispatchQueue.global().async {
+            var throttleNext: TimeInterval = 2
             defer {
+                self.throttle = Date() + throttleNext
                 self.ticket = nil
-                self.throttle = Date() + 2
             }
 
-            let result = self.ctx?.req.requestForUserFavorites()
-            guard let result, !result.isEmpty else { return }
-            guard self.ticket == ticket else { return }
-            self.dataSource = result
+            guard let page = self.ctx?.req.requestForUserFavorites(untilId: untilId),
+                  self.ticket == ticket
+            else { return }
+
+            if !reload, page.nextUntilId == nil { throttleNext = 10 }
+            if untilId == nil || page.nextUntilId != nil { self.nextUntilId = page.nextUntilId }
+
+            var deduplicate = Set<NoteID>(orig)
+            let updated = orig + page.notes.filter { deduplicate.insert($0).inserted }
+            if updated != self.dataSource { self.dataSource = updated }
         }
     }
 }

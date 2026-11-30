@@ -24,13 +24,11 @@ public extension Source.NetworkWrapper {
         return nil
     }
 
-    @discardableResult
-    func requestForUserFavorites(untilId: String? = nil) -> [NoteID] {
-        guard let ctx else { return [] }
-        let result = ctx.network.requestForUserFavorite(untilId: untilId)
-        ctx.spider.spidering(result.extracted)
-        ctx.spider.spidering(result.result)
-        return result.result.map(\.id)
+    func requestForUserFavorites(untilId: String? = nil) -> (notes: [NoteID], nextUntilId: String?)? {
+        guard let ctx, let page = ctx.network.requestForUserFavorite(untilId: untilId) else { return nil }
+        ctx.spider.spidering(page.notes.extracted)
+        ctx.spider.spidering(page.notes.result)
+        return (page.notes.result.map(\.id).filter { !$0.isEmpty }, page.nextUntilId)
     }
 
     @discardableResult

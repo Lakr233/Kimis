@@ -105,7 +105,12 @@ public extension Network {
         return decodeResponseAndLookForNotes(jsonData: responseData)
     }
 
-    func requestForUserFavorite(limit: Int = 20, untilId: String? = nil, sinceId: String? = nil) -> NoteFetchResult<[NMNote]> {
+    struct FavoritePage {
+        public let notes: NoteFetchResult<[NMNote]>
+        public let nextUntilId: String?
+    }
+
+    func requestForUserFavorite(limit: Int = 20, untilId: String? = nil, sinceId: String? = nil) -> FavoritePage? {
         var request = prepareRequest(for: .i_favorites)
         injectBodyForPost(for: &request, with: ["limit": limit])
         if let untilId {
@@ -118,11 +123,15 @@ public extension Network {
         makeRequest(with: request) { data in
             responseData = data
         }
-        guard let responseData else {
-            return .init(result: [], extracted: [])
-        }
+        guard let responseData,
+              let rows = try? JSONSerialization.jsonObject(with: responseData) as? [Any]
+        else { return nil }
 
-        return decodeResponseAndLookForNotes(jsonData: responseData, noteArrayKeyPath: ["note"])
+        // Misskey paginates favorite records, not the notes they contain.
+        let nextUntilId = (rows.last as? [String: Any])?["id"] as? String
+        guard rows.isEmpty || nextUntilId?.isEmpty == false else { return nil }
+        let notes = rows.compactMap { ($0 as? [String: Any])?["note"] as? [String: Any] }
+        return .init(notes: decodeNoteArray(notes), nextUntilId: nextUntilId)
     }
 
     func requestUserNotifications(limit: Int = 20, untilId: String? = nil, markAsRead: Bool = true) -> NoteFetchResult<[NMNotification]> {

@@ -54,8 +54,7 @@ extension SourceTest {
     func checkApi_Favorite() {
         dispatchAndWait {
             let ans = source.network.requestForUserFavorite()
-            unwrapOrFail(ans) { _ in }
-            unwrapOrFail(ans.result) { XCTAssert(!$0.isEmpty) }
+            unwrapOrFail(ans?.notes.result) { XCTAssert(!$0.isEmpty) }
         }
     }
 
