@@ -142,20 +142,115 @@ def swift_object(text):
     return obj(block(text, '['), '[')
 
 
+def search_payload(code):
+    """Parse the Search helper's inline and locally assembled dictionary arguments."""
+    header = re.match(r'[^{}]+', code)
+    tokens = block(code[header.end():])[1:-1]
+    fields = defaultdict(list)
+
+    def take(prefix):
+        nonlocal tokens
+        check(tokens[:len(prefix)] == prefix, f'expected Search syntax: {" ".join(prefix)}')
+        tokens = tokens[len(prefix):]
+
+    def field_name(token):
+        check(re.fullmatch(r'"\w+"', token), f'expected literal Search field name: {token}')
+        return token[1:-1]
+
+    def dictionary():
+        node = block(' '.join(tokens), '[')
+        for part in split_top(node[1:-1]):
+            check(len(part) == 3 and part[1] == ':' and re.fullmatch(r'\w+', part[2]),
+                  f'unsupported Search dictionary entry: {part}')
+            key = field_name(part[0])
+            check(key not in fields, f'duplicate Search dictionary key {key}')
+            fields[key].append(part[2:])
+        take(node)
+
+    local = tokens[:1] == ['var']
+    if local:
+        take(lex('var body: [String: Any] ='))
+        dictionary()
+        while tokens[:2] == ['if', 'let']:
+            check('{' in tokens, 'missing Search optional body block')
+            start = tokens.index('{')
+            name = tokens[2]
+            check(start >= 3 and tokens[3] in (',', '{') and re.fullmatch(r'\w+', name)
+                  and 'body' not in tokens[:start], 'unsupported Search body condition')
+            take(tokens[:start])
+            take(lex('{ body['))
+            check(tokens, 'missing Search field name')
+            key = field_name(tokens[0])
+            take([tokens[0], ']', '=', name, '}'])
+            fields[key].append([name])
+
+    take(lex('let data = try await searchData(target: .'))
+    check(tokens and re.fullmatch(r'\w+', tokens[0]), 'expected literal Search target')
+    case = tokens[0]
+    take([case, ',', 'body', ':'])
+    if local:
+        take(['body'])
+    else:
+        dictionary()
+    take([')'])
+    check('body' not in tokens and 'searchData' not in tokens, 'unparsed Search payload use')
+    return case, dict(fields)
+
+
+def check_search_helper(code):
+    # Only accept the reviewed forwarding shape: request from target, then merge body.
+    code = code.lstrip()
+    signature = 'private func searchData(target: RequestTarget, body: [String: Any]) async throws -> Data '
+    check(code.startswith(signature), 'Search helper signature changed')
+    tokens = block(code[len(signature):])
+    send = lex('try await session.data(for: payload)')
+    forwarding = lex('return makeAPIRequest(for: target) } try Task.checkCancellation() '
+                     'var payload = request injectBodyForPost(for: &payload, with: body)')
+    check(tokens.count('makeAPIRequest') == tokens.count('injectBodyForPost') == tokens.count('body') == 1
+          and tokens.count('payload') == 3
+          and all(any(tokens[i:i + len(pattern)] == pattern for i in range(len(tokens)))
+                  for pattern in (forwarding, send)),
+          'Search helper request forwarding changed')
+
+
 def get_client(repo):
     table = (repo / (NETWORK + 'Network.swift')).read_text()
     route_pattern = r'\.(\w+):\s*\.init\(path:\s*"([^"]+)",\s*method:\s*\.(\w+)\)'
     routes = {case: (path.lstrip('/'), method.upper()) for case, path, method in re.findall(route_pattern, table)}
     check(len(routes) == len(re.findall(r'\w+:\s*\.init\(path:', table)), 'unparsed endpoint table entry')
     check(re.search(r'injectBodyForPost\(for: &request, with: \["i": credential\]\)', table), 'JSON authentication carrier changed')
-    sites = {}
+    sites = defaultdict(list)
+    standard_cases = set()
+    search_helper = False
+    search_calls = 0
     for file in sorted((repo / (NETWORK + 'Request')).glob('*.swift')):
         path, text = str(file.relative_to(repo)), file.read_text()
-        funcs = list(re.finditer(r'(?m)^    (?:internal )?func (\w+)\(', text))
-        all_prepares = sum(1 for _ in re.finditer(r'\bprepareRequest\(', text))
-        all_injections = sum(1 for _ in re.finditer(r'\binjectBodyForPost\(', text))
+        funcs = list(re.finditer(r'(?m)^    (?:(?:internal|private) )?func (\w+)\(', text))
+        all_prepares = sum(1 for _ in re.finditer(r'\bprepareRequest\s*\(', text))
+        all_injections = sum(1 for _ in re.finditer(r'\binjectBodyForPost\s*\(', text))
+        helper_uses = len(re.findall(r'\bsearchData\s*\(', text))
+        factory_uses = len(re.findall(r'\bmakeAPIRequest\s*\(', text))
         for index, func in enumerate(funcs):
             code = text[func.start():funcs[index + 1].start() if index + 1 < len(funcs) else len(text)]
+            line = text.count('\n', 0, func.start()) + 1
+            if re.search(r'\bsearchData\s*\(', code):
+                try:
+                    check(not re.search(r'\bprepareRequest\s*\(', code), 'mixed Search request construction')
+                    if func.group(1) == 'searchData':
+                        check(not search_helper, 'repeated Search helper')
+                        check_search_helper(code)
+                        all_injections -= 1
+                        factory_uses -= 1
+                        search_helper = True
+                    else:
+                        case, fields = search_payload(code)
+                        search_calls += 1
+                        check(case in routes, f'unknown Search target {case}')
+                        sites[case].append(Site(path, line, fields, code))
+                    helper_uses -= 1
+                except CoverageError as error:
+                    raise CoverageError(f'{path}:{line}: {error}') from error
+                continue
             cases = re.findall(r'prepareRequest\(for: \.(\w+)\)', code)
             all_prepares -= len(cases)
             injections = list(re.finditer(r'injectBodyForPost\(for: &request, with: ', code))
@@ -189,11 +284,12 @@ def get_client(repo):
                 check(cases == ['drive_files_create'], f'{path}: unknown multipart carrier')
                 fields[key].append(['$multipart'])
             for case in dict.fromkeys(cases):
-                check(case in routes and case not in sites, f'unknown or repeated client target {case}')
-                line = text.count('\n', 0, func.start()) + 1
+                check(case in routes and case not in standard_cases, f'unknown or repeated standard target {case}')
+                standard_cases.add(case)
                 access = 'test' if case == 'following_requests_reject' else 'app'
-                sites[case] = Site(path, line, dict(fields), code, access)
-        check(all_prepares == all_injections == 0, f'{path}: unparsed request construction')
+                sites[case].append(Site(path, line, dict(fields), code, access))
+        check(all_prepares == all_injections == helper_uses == factory_uses == 0, f'{path}: unparsed request construction')
+    check(not search_calls or search_helper, 'Search helper not found')
     check(set(routes) - set(sites) == {'account_i'}, f'unreviewed mapped targets: {set(routes) - set(sites)}')
     return routes, sites
 
@@ -288,11 +384,12 @@ def run(args):
     upstream_scopes = {literal(item) for item in array(declaration(upstream('packages/misskey-js/src/consts.ts'), 'permissions', '['))}
     print('Requested scopes not in official permission list:', ', '.join(sorted(scopes - upstream_scopes)) or 'none')
     issues, used = [], set()
-    table = {routes[case]: site for case, site in sites.items()}
-    check(len(table) == len(sites), 'duplicate route/method in endpoint map')
-    check(not any((route, 'POST') in table for route in extra), 'direct request duplicates a mapped endpoint')
-    table.update({(route, 'POST'): site for route, site in extra.items()})
-    for (route, method), site in sorted(table.items()):
+    mapped = {routes[case] for case in sites}
+    check(len(mapped) == len(sites), 'duplicate route/method in endpoint map')
+    check(not any((route, 'POST') in mapped for route in extra), 'direct request duplicates a mapped endpoint')
+    table = [(routes[case], site) for case, calls in sites.items() for site in calls]
+    table.extend(((route, 'POST'), site) for route, site in extra.items())
+    for (route, method), site in sorted(table, key=lambda row: (row[0], row[1].path, row[1].line)):
         file = API + f'endpoints/{route}.ts'
         link = f'https://github.com/misskey-dev/misskey/blob/{commit}/{file}'
         try:
@@ -366,7 +463,8 @@ def run(args):
                                 issues.append(f'{src}: client enum values not accepted: {", ".join(sorted(diff))}')
         except CoverageError as error:
             raise CoverageError(f'/api/{route}: {error}') from error
-    print(f'\nCoverage: {len(sites)} mapped call sites by endpoint, {len(extra) + 3} direct routes, 1 unused table entry (/api/i).')
+    print(f'\nCoverage: {sum(map(len, sites.values()))} mapped call sites across {len(sites)} endpoints, '
+          f'{len(extra) + 3} direct routes, 1 unused table entry (/api/i).')
     print('App endpoint scopes:', ', '.join(sorted(used)))
     print('Requested but not needed by mapped app endpoints:', ', '.join(sorted(scopes - used)) or 'none')
     print('\nRequest schema findings:')
