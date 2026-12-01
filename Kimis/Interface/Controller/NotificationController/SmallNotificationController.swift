@@ -40,7 +40,12 @@ class SmallNotificationController: NotificationController {
             make.width.equalTo(30)
             make.height.equalTo(30).priority(.low)
         }
-        navigationItem.rightBarButtonItem = .init(customView: rightBarView)
+        let item = UIBarButtonItem(customView: rightBarView)
+        if let navigation = navigationController as? CompactRootNavigationController {
+            navigation.setRootSupplementaryItems([item], for: self)
+        } else {
+            navigationItem.rightBarButtonItem = item
+        }
 
         source?.notifications.$updating
             .removeDuplicates()

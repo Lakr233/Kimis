@@ -48,19 +48,8 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
 
         delegate = self
         // Keep five actual destinations so UIKit doesn't replace the last two with More.
-        // Settings is still the same sheet, opened from the Profile navigation bar.
-        let profile = CurrentUserViewController()
-        let settingsTitle = NSLocalizedString("Settings", comment: "Navigation title for the Settings screen")
-        let settings = UIBarButtonItem(
-            image: .fluent(.settings_filled),
-            style: .plain,
-            target: self,
-            action: #selector(showSettings),
-        )
-        settings.title = settingsTitle
-        settings.accessibilityLabel = settingsTitle
-        settings.accessibilityIdentifier = "navigation.settings"
-        profile.navigationItem.rightBarButtonItem = settings
+        // Settings is a root action on each tab rather than a destination of its own.
+        let timeline = SmallTimelineController()
 
         let favorites = Self.createTabPage(
             withImage: UIImage.fluent(.bookmark_filled),
@@ -73,7 +62,8 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
             Self.createTabPage(
                 withImage: UIImage.fluent(.home_filled),
                 accessibilityLabel: NSLocalizedString("Timeline", comment: "Navigation title for the Timeline screen"),
-                withController: SmallTimelineController(),
+                withController: timeline,
+                supplementaryItems: [timeline.composeItem],
             ),
             // idx: 1
             Self.createTabPage(
@@ -85,7 +75,7 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
             Self.createTabPage(
                 withImage: UIImage.fluent(.person_filled),
                 accessibilityLabel: String(localized: "Profile"),
-                withController: profile,
+                withController: CurrentUserViewController(),
             ),
             // idx: 3
             Self.createTabPage(
@@ -107,10 +97,6 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
                 tabItem?.badgeValue = output > 0 ? String(output) : nil
             }
             .store(in: &cancellable)
-    }
-
-    @objc private func showSettings() {
-        SettingController.show(from: self)
     }
 
     func tabBarController(_: UITabBarController, didSelect viewController: UIViewController) {
@@ -151,8 +137,12 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
         withImage icon: UIImage,
         accessibilityLabel: String,
         withController controller: UIViewController,
+        supplementaryItems: [UIBarButtonItem] = [],
     ) -> UIViewController {
-        let navigator = NoTitleNavController(rootViewController: controller)
+        let navigator = CompactRootNavigationController(rootViewController: controller)
+        if !supplementaryItems.isEmpty {
+            navigator.setRootSupplementaryItems(supplementaryItems, for: controller)
+        }
         navigator.platformSetup()
         navigator.navigationBar.prefersLargeTitles = false
         navigator.tabBarItem = .init(
@@ -165,8 +155,36 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
     }
 }
 
-private class NoTitleNavController: UINavigationController, UINavigationControllerDelegate {
+final class CompactRootNavigationController: UINavigationController, UINavigationControllerDelegate {
     private var isUpdatingBars = false
+    private var rootSupplementaryItems: [UIBarButtonItem] = []
+
+    private lazy var settingsItem: UIBarButtonItem = {
+        let title = NSLocalizedString("Settings", comment: "Navigation title for the Settings screen")
+        let item = UIBarButtonItem(
+            image: .fluent(.settings_filled),
+            style: .plain,
+            target: self,
+            action: #selector(showSettings),
+        )
+        item.title = title
+        item.accessibilityLabel = title
+        item.accessibilityIdentifier = "navigation.settings"
+        return item
+    }()
+
+    @objc private func showSettings() {
+        SettingController.show(from: self)
+    }
+
+    // Roots can update their own actions or loading state without replacing Settings.
+    func setRootSupplementaryItems(_ items: [UIBarButtonItem], for controller: UIViewController) {
+        guard controller === viewControllers.first else { return }
+        rootSupplementaryItems = items
+        if isViewLoaded, controller === topViewController {
+            updateRootItems(on: controller, usesToolbar: usesSideToolbar)
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -199,22 +217,39 @@ private class NoTitleNavController: UINavigationController, UINavigationControll
         isUpdatingBars = true
         defer { isUpdatingBars = false }
 
-        let timeline = viewController as? SmallTimelineController
-        let usesToolbar: Bool
-        if #available(iOS 27.1, *) {
-            usesToolbar = timeline != nil && traitCollection.verticalBarEdge != .unspecified
-        } else {
-            usesToolbar = false
+        let isRoot = viewController != nil && viewController === viewControllers.first
+        let usesToolbar = isRoot && usesSideToolbar
+        if isRoot, let viewController {
+            updateRootItems(on: viewController, usesToolbar: usesToolbar)
         }
-        timeline?.updateComposePlacement(usesToolbar: usesToolbar)
 
+        // Search previously hid its empty root bar. On horizontal layouts its bar now
+        // carries Settings; on Duo the side toolbar carries it without adding top chrome.
+        // Pushed screens always get their navigation bar (including the back button).
         if usesToolbar {
             if !isNavigationBarHidden { setNavigationBarHidden(true, animated: animated) }
             if isToolbarHidden { setToolbarHidden(false, animated: animated) }
         } else {
             if !isToolbarHidden { setToolbarHidden(true, animated: animated) }
-            let isSearchRoot = viewController is SearchController && viewController === viewControllers.first
-            if isNavigationBarHidden != isSearchRoot { setNavigationBarHidden(isSearchRoot, animated: animated) }
+            if isNavigationBarHidden { setNavigationBarHidden(false, animated: animated) }
+        }
+    }
+
+    private var usesSideToolbar: Bool {
+        if #available(iOS 27.1, *) {
+            return traitCollection.verticalBarEdge != .unspecified
+        }
+        return false
+    }
+
+    private func updateRootItems(on root: UIViewController, usesToolbar: Bool) {
+        let items = [settingsItem] + rootSupplementaryItems
+        if usesToolbar {
+            if root.navigationItem.rightBarButtonItems != nil { root.navigationItem.rightBarButtonItems = nil }
+            if root.toolbarItems != items { root.toolbarItems = items }
+        } else {
+            if root.toolbarItems != nil { root.toolbarItems = nil }
+            if root.navigationItem.rightBarButtonItems != items { root.navigationItem.rightBarButtonItems = items }
         }
     }
 

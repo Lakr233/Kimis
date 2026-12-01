@@ -86,12 +86,15 @@ class BookmarkController: ViewController {
     func updateIndicators(_ value: Bool) {
         if value {
             loadingBarIndicator.startAnimating()
-            navigationItem.rightBarButtonItem = loadingBarItem
             indicators.forEach { $0.startAnimating() }
         } else {
-            navigationItem.rightBarButtonItem = nil
             loadingBarIndicator.stopAnimating()
             indicators.forEach { $0.stopAnimating() }
+        }
+        if let navigation = navigationController as? CompactRootNavigationController {
+            navigation.setRootSupplementaryItems(value ? [loadingBarItem] : [], for: self)
+        } else {
+            navigationItem.rightBarButtonItem = value ? loadingBarItem : nil
         }
     }
 }
