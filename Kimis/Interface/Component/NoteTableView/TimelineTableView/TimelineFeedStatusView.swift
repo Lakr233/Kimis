@@ -52,10 +52,11 @@ final class TimelineFeedStatusView: UIView {
         subscription = table.timeline.$latestFetchState
             .removeDuplicates()
             .combineLatest(table.$patchResult.removeDuplicates(), table.$defersPagerUpdates, table.timeline.$updating.removeDuplicates())
-            // Read the committed state after @Published's willSet, and keep the overlay stable during a swipe.
+            // Read the committed state after @Published's willSet. Keep the
+            // overlay stable during a swipe unless the first rows have arrived.
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak table] _ in
-                guard let table, !table.defersPagerUpdates else { return }
+                guard let table, !table.defersPagerUpdates || !table.context.isEmpty else { return }
                 self?.update(table: table)
             }
     }

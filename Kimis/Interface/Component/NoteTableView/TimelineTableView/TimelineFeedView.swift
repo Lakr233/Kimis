@@ -154,8 +154,8 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         }
     }
 
-    func canApplyRender(width: CGFloat, contentSizeCategory: UIContentSizeCategory) -> Bool {
-        guard canApplyPagerUpdate(), bounds.width == width,
+    func canApplyRender(width: CGFloat, contentSizeCategory: UIContentSizeCategory, allowInitialRender: Bool = false) -> Bool {
+        guard canApplyPagerUpdate(allowInitialRender: allowInitialRender), bounds.width == width,
               traitCollection.preferredContentSizeCategory == contentSizeCategory else { return false }
         // Don't fight the reader's scrolling when new typography changes row heights.
         guard let renderedContentSizeCategory else { return true }
@@ -187,11 +187,11 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
             rememberViewport()
         }
         isActive = active
-        canPageDuringScroll = false
         scrollView.scrollsToTop = active
         if active {
             prepareStoredViewport()
         } else {
+            canPageDuringScroll = false
             gapAttempts.removeAll()
             finishPullRefresh()
         }
@@ -205,12 +205,15 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         restorePendingViewport()
     }
 
+    func setHorizontalPagerDragActive(_ active: Bool) {
+        // Stop a simultaneous list pan only while the pager owns a drag.
+        // Vertical input must still be available when a settle is caught.
+        list?.scrollView.panGestureRecognizer.isEnabled = !active
+    }
+
     func setPagerUpdatesDeferred(_ deferred: Bool) {
         guard defersPagerUpdates != deferred else { return }
         defersPagerUpdates = deferred
-        // Both recognizers can begin without a failure dependency. If the
-        // pager accepts a horizontal start, stop the simultaneous list pan.
-        list?.scrollView.panGestureRecognizer.isEnabled = !deferred
         if deferred { canPageDuringScroll = false }
         if !deferred {
             list?.setUpdating(isFetchProgressVisible)
@@ -223,8 +226,11 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         }
     }
 
-    func canApplyPagerUpdate() -> Bool {
+    func canApplyPagerUpdate(allowInitialRender: Bool = false) -> Bool {
         guard defersPagerUpdates else { return true }
+        // A page revealed by a caught swipe can mount its first rows without
+        // letting subsequent patches move content during the transition.
+        if allowInitialRender, patchResult.order == Self.initialPatchOrder { return true }
         needsRenderAfterPaging = true
         return false
     }
@@ -262,7 +268,9 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     @objc private func trackPagingGesture(_ pan: UIPanGestureRecognizer) {
         switch pan.state {
         case .began:
-            canPageDuringScroll = isActive && !defersPagerUpdates
+            // Record the gesture even on an incoming page. Actual requests
+            // still require selection and the end of pager deferral.
+            canPageDuringScroll = isActive || defersPagerUpdates
         case .ended:
             if pan.velocity(in: scrollView).y >= 0 { canPageDuringScroll = false }
         case .cancelled, .failed:

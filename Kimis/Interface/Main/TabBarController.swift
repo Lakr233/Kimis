@@ -31,7 +31,6 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
         previousSelection = Self.searchIndex
     }
 
-    private let settingsItemController = UIViewController()
     private var previousSelection = 0
 
     init() {
@@ -48,13 +47,27 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
         super.viewDidLoad()
 
         delegate = self
-        // Keep the gear in the native tab bar, but handle it as an action, not a destination.
-        settingsItemController.tabBarItem = UITabBarItem(
-            title: "",
+        // Keep five actual destinations so UIKit doesn't replace the last two with More.
+        // Settings is still the same sheet, opened from the Profile navigation bar.
+        let profile = CurrentUserViewController()
+        let settingsTitle = NSLocalizedString("Settings", comment: "Navigation title for the Settings screen")
+        let settings = UIBarButtonItem(
             image: .fluent(.settings_filled),
-            tag: 4,
+            style: .plain,
+            target: self,
+            action: #selector(showSettings),
         )
-        settingsItemController.tabBarItem.accessibilityLabel = NSLocalizedString("Settings", comment: "Navigation title for the Settings screen")
+        settings.title = settingsTitle
+        settings.accessibilityLabel = settingsTitle
+        settings.accessibilityIdentifier = "navigation.settings"
+        profile.navigationItem.rightBarButtonItem = settings
+
+        let favorites = Self.createTabPage(
+            withImage: UIImage.fluent(.bookmark_filled),
+            accessibilityLabel: String(localized: "Favorites"),
+            withController: BookmarkController(),
+        )
+        favorites.tabBarItem.accessibilityIdentifier = "navigation.favorites"
         viewControllers = [
             // idx: 0
             Self.createTabPage(
@@ -72,7 +85,7 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
             Self.createTabPage(
                 withImage: UIImage.fluent(.person_filled),
                 accessibilityLabel: String(localized: "Profile"),
-                withController: CurrentUserViewController(),
+                withController: profile,
             ),
             // idx: 3
             Self.createTabPage(
@@ -81,7 +94,7 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
                 withController: SmallNotificationController(),
             ),
             // idx: 4
-            settingsItemController,
+            favorites,
         ]
 
         source?.notifications.$badgeCount
@@ -96,16 +109,12 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
             .store(in: &cancellable)
     }
 
-    func tabBarController(_: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
-        guard viewController === settingsItemController else { return true }
+    @objc private func showSettings() {
         SettingController.show(from: self)
-        return false
     }
 
     func tabBarController(_: UITabBarController, didSelect viewController: UIViewController) {
-        guard viewController !== settingsItemController,
-              let index = viewControllers?.firstIndex(where: { $0 === viewController })
-        else { return }
+        guard let index = viewControllers?.firstIndex(where: { $0 === viewController }) else { return }
         let reselected = index == previousSelection
         previousSelection = index
         guard reselected else {
@@ -120,6 +129,11 @@ class TabBarController: UITabBarController, UITabBarControllerDelegate {
         }
         if let search = controller as? SearchController {
             search.scrollToTop()
+            return
+        }
+        if let favorites = controller as? BookmarkController {
+            let table = favorites.tableView
+            table.setContentOffset(.init(x: 0, y: -table.adjustedContentInset.top), animated: true)
             return
         }
         // Keep the existing scroll-to-top offset below the navigation title.

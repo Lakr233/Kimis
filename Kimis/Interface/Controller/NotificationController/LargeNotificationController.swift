@@ -11,7 +11,12 @@ import UIKit
 class LargeNotificationController: NotificationController, LLNavControllerAttachable, LLNavScrollableRoot {
     var rootHeaderScrollView: UIScrollView { tableView }
 
-    let indicator = UIActivityIndicatorView()
+    let indicator: UIActivityIndicatorView = {
+        let view = UIActivityIndicatorView()
+        view.hidesWhenStopped = true
+        view.isHidden = true
+        return view
+    }()
 
     @DefaultButton(icon: .fluent(.checkmark_filled))
     var checker: UIButton

@@ -30,12 +30,14 @@ class SearchController: ViewController {
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let controls = UIStackView()
     private lazy var landing = SearchDiscoverLanding(controls: controls)
+    private lazy var keyboard = KeyboardOcclusion(in: view)
     private var browseBottom: NSLayoutConstraint!
+    private var resultsKeyboardLimit: NSLayoutConstraint!
+    private var resultsTop: NSLayoutConstraint!
+    private var hiddenResultsTop: NSLayoutConstraint!
     private var resultsControlsHeight: NSLayoutConstraint!
     private var browsing = true
-    private let favoritesEntry = UIView()
     private var pendingBrowseOffset: CGFloat?
-    private let showsBookmarks: Bool
     private let serviceForSource: (Source) -> SearchResultsService
     private var sections: [Section] = []
     private var scopes: [SearchResults.Kind?] = []
@@ -50,11 +52,15 @@ class SearchController: ViewController {
     private var showSpinner = false
     private var jobs: [SearchResults.Kind: (UUID, Task<Void, Never>)] = [:]
 
-    init(showsBookmarks: Bool = true, serviceForSource: @escaping (Source) -> SearchResultsService = SearchResultsService.init(source:)) {
-        self.showsBookmarks = showsBookmarks
+    init(serviceForSource: @escaping (Source) -> SearchResultsService = SearchResultsService.init(source:)) {
         self.serviceForSource = serviceForSource
         super.init(nibName: nil, bundle: nil)
         title = NSLocalizedString("Search", comment: "Navigation title for the Search screen")
+    }
+
+    // The sidebar still uses this initializer; Favorites is no longer a Search shortcut.
+    convenience init(showsBookmarks _: Bool, serviceForSource: @escaping (Source) -> SearchResultsService = SearchResultsService.init(source:)) {
+        self.init(serviceForSource: serviceForSource)
     }
 
     @available(*, unavailable)
@@ -107,8 +113,7 @@ class SearchController: ViewController {
         scopeBar.accessibilityLabel = NSLocalizedString("Search scope", comment: "Accessibility label for the search filter control")
         scopeBar.accessibilityIdentifier = "search.scope"
         scopeBar.isHidden = true
-        if showsBookmarks { configureFavoritesEntry() }
-        for control in [searchBar, scopeBar, favoritesEntry] { controls.addArrangedSubview(control) }
+        for control in [searchBar, scopeBar] { controls.addArrangedSubview(control) }
         controls.axis = .vertical
         controls.spacing = 4
         controls.isLayoutMarginsRelativeArrangement = true
@@ -137,22 +142,24 @@ class SearchController: ViewController {
         landing.onUpdate = { [weak self] in self?.viewIfLoaded?.setNeedsLayout() }
         view.addSubview(browseView)
         view.addSubview(tableView)
+        _ = keyboard // Ensure keyboard-guide changes trigger a layout pass, including on iOS 16.
         view.keyboardLayoutGuide.followsUndockedKeyboard = false
-        browseBottom = browseView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+        browseBottom = browseView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        resultsKeyboardLimit = browseView.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
+        resultsTop = tableView.topAnchor.constraint(equalTo: browseView.bottomAnchor)
+        hiddenResultsTop = tableView.topAnchor.constraint(equalTo: tableView.bottomAnchor)
         resultsControlsHeight = browseView.heightAnchor.constraint(equalToConstant: 56)
         // In very short windows, fit the controls viewport above the keyboard even if it's clipped.
         resultsControlsHeight.priority = .init(999)
         NSLayoutConstraint.activate([
             searchBar.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             browseBottom,
-            tableView.topAnchor.constraint(equalTo: browseView.bottomAnchor),
             tableView.leadingAnchor.constraint(equalTo: view.readableContentGuide.leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: view.readableContentGuide.trailingAnchor),
             tableView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
             browseView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             browseView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             browseView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            browseView.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor),
         ])
 
         Account.shared.$source.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
@@ -172,38 +179,6 @@ class SearchController: ViewController {
         render(resetPosition: true)
     }
 
-    private func configureFavoritesEntry() {
-        var configuration = UIButton.Configuration.plain()
-        configuration.title = NSLocalizedString("Favorites", comment: "Discover entry and screen title for favorited notes")
-        configuration.contentInsets = .init(top: 0, leading: 8, bottom: 0, trailing: 8)
-        configuration.titleLineBreakMode = .byWordWrapping
-        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var attributes = incoming
-            attributes.font = .preferredFont(forTextStyle: .subheadline)
-            return attributes
-        }
-        let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
-            guard let self else { return }
-            self.searchBar.resignFirstResponder()
-            self.present(next: BookmarkController())
-        })
-        button.accessibilityIdentifier = "search.favorites"
-        button.isPointerInteractionEnabled = true
-        button.titleLabel?.adjustsFontForContentSizeCategory = true
-        button.titleLabel?.numberOfLines = 0
-        button.translatesAutoresizingMaskIntoConstraints = false
-        favoritesEntry.addSubview(button)
-        let minimumHeight = button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
-        minimumHeight.priority = .defaultHigh // Allow the stack view to collapse the entry during search.
-        NSLayoutConstraint.activate([
-            button.leadingAnchor.constraint(equalTo: favoritesEntry.leadingAnchor, constant: 8),
-            button.trailingAnchor.constraint(lessThanOrEqualTo: favoritesEntry.trailingAnchor, constant: -8),
-            button.topAnchor.constraint(equalTo: favoritesEntry.topAnchor),
-            button.bottomAnchor.constraint(equalTo: favoritesEntry.bottomAnchor),
-            minimumHeight,
-        ])
-    }
-
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if traitCollection.preferredContentSizeCategory != previousTraitCollection?.preferredContentSizeCategory {
@@ -215,16 +190,32 @@ class SearchController: ViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         updateControlsHeight()
+        guard browsing else { return }
+        // Use the full viewport when the guide is resting at the bottom safe area; only
+        // a docked keyboard should shorten it. The collection handles resting bar insets.
+        let keyboardTop = keyboard.dockedTop(in: view.safeAreaLayoutGuide.layoutFrame)
+        let bottom = keyboardTop.map { min(0, $0 - view.bounds.maxY) } ?? 0
+        if browseBottom.constant != bottom {
+            browseBottom.constant = bottom
+            view.setNeedsLayout()
+            return
+        }
         let browseView = landing.collectionView
-        guard browsing, !restoreFocus, !searchBar.searchTextField.isFirstResponder,
+        guard !restoreFocus, !searchBar.searchTextField.isFirstResponder,
               let target = pendingBrowseOffset, browseView.bounds.height > 0
         else { return }
         browseView.layoutIfNeeded()
-        let maximum = max(0, browseView.contentSize.height - browseView.bounds.height)
+        let inset = browseView.adjustedContentInset
+        let maximum = max(0, browseView.contentSize.height - browseView.bounds.height + inset.top + inset.bottom)
         // A replacement controller (e.g. Duo compact ↔ regular) may not have loaded its sections yet.
         guard target <= maximum || !landing.isLoading else { return }
         pendingBrowseOffset = nil
-        browseView.setContentOffset(CGPoint(x: 0, y: min(target, maximum)), animated: false)
+        browseView.setContentOffset(CGPoint(x: 0, y: min(target, maximum) - inset.top), animated: false)
+    }
+
+    private var browseOffset: CGFloat {
+        let browseView = landing.collectionView
+        return max(0, browseView.contentOffset.y + browseView.adjustedContentInset.top)
     }
 
     private func updateControlsHeight() {
@@ -243,7 +234,7 @@ class SearchController: ViewController {
     func scrollToTop() {
         let scrollView: UIScrollView = browsing ? landing.collectionView : tableView
         if browsing { pendingBrowseOffset = nil }
-        scrollView.setContentOffset(.zero, animated: true)
+        scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: true)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -260,7 +251,7 @@ class SearchController: ViewController {
             let browseView = landing.collectionView
             browseView.layoutIfNeeded()
             if searchBar.window == nil || !browseView.bounds.intersects(searchBar.convert(searchBar.bounds, to: browseView)) {
-                browseView.setContentOffset(.zero, animated: false)
+                browseView.setContentOffset(CGPoint(x: 0, y: -browseView.adjustedContentInset.top), animated: false)
                 browseView.layoutIfNeeded()
             }
             restoreFocus = !searchBar.searchTextField.becomeFirstResponder()
@@ -286,7 +277,7 @@ class SearchController: ViewController {
             draft: composing ? (results?.query ?? "") : (searchBar.text ?? ""),
             results: results, submitted: submitted, isSubmitted: isSubmitted,
             wasFocused: searchBar.searchTextField.isFirstResponder,
-            browseOffset: pendingBrowseOffset ?? max(0, landing.collectionView.contentOffset.y),
+            browseOffset: pendingBrowseOffset ?? browseOffset,
         )
     }
 
@@ -499,8 +490,8 @@ class SearchController: ViewController {
         let shouldBrowse = !composing && results == nil
         let browseView = landing.collectionView
         if !shouldBrowse, browsing {
-            if pendingBrowseOffset == nil { pendingBrowseOffset = max(0, browseView.contentOffset.y) }
-            browseView.setContentOffset(.zero, animated: false)
+            if pendingBrowseOffset == nil { pendingBrowseOffset = browseOffset }
+            browseView.setContentOffset(CGPoint(x: 0, y: -browseView.adjustedContentInset.top), animated: false)
         }
         browsing = shouldBrowse
         // Keep the search field in the same cell while editing, but leave the rest of the
@@ -508,15 +499,14 @@ class SearchController: ViewController {
         browseView.isScrollEnabled = browsing
         browseView.scrollsToTop = browsing
         if browsing {
-            resultsControlsHeight.isActive = false
-            browseBottom.isActive = true
+            NSLayoutConstraint.deactivate([resultsControlsHeight, resultsKeyboardLimit, resultsTop])
+            NSLayoutConstraint.activate([browseBottom, hiddenResultsTop])
         } else {
-            browseBottom.isActive = false
-            resultsControlsHeight.isActive = true
+            NSLayoutConstraint.deactivate([browseBottom, hiddenResultsTop])
+            NSLayoutConstraint.activate([resultsControlsHeight, resultsKeyboardLimit, resultsTop])
         }
         tableView.isHidden = browsing
         tableView.scrollsToTop = !browsing
-        favoritesEntry.isHidden = !browsing || !showsBookmarks
         updateScopes()
         updateControlsHeight()
         if browsing {

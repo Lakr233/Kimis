@@ -6,11 +6,12 @@
 //
 
 import Combine
+import QuartzCore
 import SnapKit
 import Source
 import UIKit
 
-class TimelineController: ViewController, UIScrollViewDelegate {
+class TimelineController: ViewController {
     private typealias Endpoint = TimelineSource.Endpoint
 
     private let tabHeader = TimelineHeader()
@@ -26,8 +27,8 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     private var laidOutDirection: UIUserInterfaceLayoutDirection?
     private var isShowing = false
     private var showsRowImages = false
-    private var swipeInProgress = false
-    private var swipeSettlementTimer: Timer?
+    private var pagingInProgress = false
+    private var drag: PageDrag?
     private var needsEndpointUpdate = false
     private var needsSelectionReveal = false
     private weak var firstFramePage: FeedPage?
@@ -37,6 +38,13 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     private var previousScrollPosition: CGFloat?
     private var visualEndpoints: [Endpoint] {
         view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? Array(endpoints.reversed()) : endpoints
+    }
+
+    private struct PageDrag {
+        let startX: CGFloat
+        let startTranslation: CGFloat
+        let pendingIndex: Int?
+        let range: ClosedRange<Int>
     }
 
     var extendsFeedToTopEdge: Bool { false }
@@ -50,7 +58,6 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     required init?(coder _: NSCoder) { fatalError() }
 
     deinit {
-        swipeSettlementTimer?.invalidate()
         firstFrameDeadline?.cancel()
     }
 
@@ -90,7 +97,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
             }
         }
 
-        pager.delegate = self
+        pager.onPan = { [weak self] pan in self?.handlePagerPan(pan) }
         if let backGesture = navigationController?.interactivePopGestureRecognizer {
             pager.panGestureRecognizer.require(toFail: backGesture)
         }
@@ -171,8 +178,8 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         } else {
             endFirstFrameCover()
             updatePageActivity()
-            if swipeInProgress {
-                endSwipe()
+            if pagingInProgress {
+                endPaging(cancelGesture: true)
                 positionPager(animated: false)
             }
         }
@@ -207,11 +214,17 @@ class TimelineController: ViewController, UIScrollViewDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        guard !swipeInProgress else { return }
         let size = pager.bounds.size
         let direction = view.effectiveUserInterfaceLayoutDirection
         let insets = pageInsets
         let hasChanged = laidOutSize != size || laidOutDirection != direction
+        if pagingInProgress {
+            // A drag/settle uses the geometry it began with. Never interpret
+            // that offset in a different width or visual endpoint order.
+            guard hasChanged else { return }
+            endPaging(cancelGesture: true)
+            if needsEndpointUpdate { updateEndpoints() }
+        }
         if hasChanged || laidOutInsets != insets { layoutPages() }
         applyHeaderOffset()
         if hasChanged { positionPager(animated: false) }
@@ -231,7 +244,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     }
 
     private func updateEndpoints() {
-        guard !swipeInProgress else {
+        guard !pagingInProgress else {
             needsEndpointUpdate = true
             return
         }
@@ -240,7 +253,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         if available != endpoints {
             endpoints = available
             tabStrip.setEndpoints(endpoints)
-            pager.isScrollEnabled = endpoints.count > 1
+            pager.panGestureRecognizer.isEnabled = endpoints.count > 1
             layoutPages()
             // A retained selection can have a new index even when size and direction are unchanged.
             positionPager(animated: false)
@@ -251,8 +264,8 @@ class TimelineController: ViewController, UIScrollViewDelegate {
 
     private func select(_ endpoint: Endpoint?, animated: Bool, userInitiated: Bool = false) {
         if let endpoint, !endpoints.contains(endpoint) { return }
-        let interruptedSwipe = swipeInProgress
-        if interruptedSwipe { endSwipe() }
+        let interruptedPaging = pagingInProgress
+        if interruptedPaging { endPaging(cancelGesture: true) }
         let changed = selectedEndpoint != endpoint
         if changed { previousScrollPosition = nil }
         selectedEndpoint = endpoint
@@ -271,18 +284,18 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         if changed, let table { updateHeader(for: table.scrollView) }
         if changed {
             tabStrip.updateSelection(endpoint, animated: animated)
-            positionPager(animated: animated && !interruptedSwipe && !UIAccessibility.isReduceMotionEnabled)
+            positionPager(animated: animated && !UIAccessibility.isReduceMotionEnabled)
         } else {
             // The strip can have new buttons even when the selected endpoint stays the same.
             tabStrip.updateSelection(endpoint, animated: false)
         }
-        if interruptedSwipe, !changed { positionPager(animated: false) }
+        if interruptedPaging, !changed { positionPager(animated: false) }
         if isShowing, let endpoint, let source {
             source.selectTimeline(endpoint)
             // If a server capability changed during the swipe, stage the new neighbors after reconciliation.
             if source.availableTimelineEndpoints == endpoints { prepareNeighbors(of: endpoint) }
         }
-        if interruptedSwipe, needsEndpointUpdate { updateEndpoints() }
+        if interruptedPaging, needsEndpointUpdate { updateEndpoints() }
     }
 
     private func prepareNeighbors(of endpoint: Endpoint) {
@@ -331,6 +344,8 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         if let index = visualEndpoints.firstIndex(of: endpoint) {
             layoutPage(page, at: index, size: pager.bounds.size, insets: pageInsets)
         }
+        page.table.setPagerUpdatesDeferred(pagingInProgress)
+        page.table.setHorizontalPagerDragActive(drag != nil)
         return page
     }
 
@@ -346,8 +361,7 @@ class TimelineController: ViewController, UIScrollViewDelegate {
         laidOutSize = size
         laidOutDirection = view.effectiveUserInterfaceLayoutDirection
         laidOutInsets = insets
-        let contentSize = CGSize(width: size.width * CGFloat(order.count), height: size.height)
-        if pager.contentSize != contentSize { pager.contentSize = contentSize }
+        pager.pageCount = order.count
         for (endpoint, page) in pages {
             guard let index = order.firstIndex(of: endpoint) else {
                 page.isHidden = true
@@ -399,72 +413,124 @@ class TimelineController: ViewController, UIScrollViewDelegate {
     }
 
     private func positionPager(animated: Bool) {
-        guard let selectedEndpoint, let index = visualEndpoints.firstIndex(of: selectedEndpoint) else { return }
+        guard let selectedEndpoint, let index = visualEndpoints.firstIndex(of: selectedEndpoint) else {
+            pager.offsetX = 0
+            return
+        }
         let x = CGFloat(index) * pager.bounds.width
         // Adjacent taps slide; a distant tap jumps directly rather than passing through unvisited feeds.
-        pager.setContentOffset(CGPoint(x: x, y: 0), animated: animated && abs(pager.contentOffset.x - x) <= pager.bounds.width)
+        if animated, abs(pager.offsetX - x) <= pager.bounds.width {
+            settlePager(at: index)
+        } else {
+            pager.offsetX = x
+        }
     }
 
-    func scrollViewWillBeginDragging(_: UIScrollView) {
-        stopWatchingSwipeSettlement()
-        // Both neighbors are already mounted; do not create pages or commit table reloads under the gesture.
-        swipeInProgress = true
+    private func handlePagerPan(_ pan: UIPanGestureRecognizer) {
+        let width = laidOutSize.width
+        let translation = pan.translation(in: pager.superview).x
+        switch pan.state {
+        case .began:
+            guard width > 0, endpoints.count > 1 else { return }
+            let pending = pager.stopSettlement()
+            let start = pager.offsetX / width
+            // From rest, allow one page either way. From a caught settle, include
+            // the visible pages and one more in each direction, so the prior
+            // destination isn't a wall and reversing can retrace the same path.
+            let nearest = Int(start.rounded())
+            let lower = pending.map { min(Int(floor(start)), $0) } ?? nearest
+            let upper = pending.map { max(Int(ceil(start)), $0) } ?? nearest
+            let range = max(0, lower - 1) ... min(endpoints.count - 1, upper + 1)
+            let order = visualEndpoints
+            for index in range where pages[order[index]] == nil {
+                guard let page = preparePage(for: order[index]) else { continue }
+                page.table.prepareStoredViewport()
+                page.table.timeline.requestWarmupIfNeeded()
+            }
+            drag = PageDrag(startX: pager.offsetX, startTranslation: translation, pendingIndex: pending, range: range)
+            beginPaging()
+            for page in pages.values { page.table.setHorizontalPagerDragActive(true) }
+        case .changed, .ended:
+            guard let drag, width > 0 else { return }
+            let distance = drag.startTranslation - translation
+            let lower = CGFloat(drag.range.lowerBound)
+            let upper = CGFloat(drag.range.upperBound)
+            let position = min(upper, max(lower, (drag.startX + distance) / width))
+            pager.offsetX = position * width
+            guard pan.state == .ended else { return }
+
+            let velocity = -pan.velocity(in: pager.superview).x
+            let projection = min(0.45, max(-0.45, velocity * 0.18 / width))
+            var destination = Int((position + projection).rounded())
+            if abs(velocity) > 500, abs(distance) > 12, (velocity > 0) == (distance > 0) {
+                let step = velocity > 0 ? 1 : -1
+                let start = drag.startX / width
+                // A committed flick in the direction of a caught destination
+                // advances past it. A reverse flick targets the other side of
+                // the visible seam, not a page relative to the old destination.
+                let index: Int
+                if let pending = drag.pendingIndex, (CGFloat(pending) - start) * CGFloat(step) > 0 {
+                    index = pending + step
+                } else if drag.pendingIndex != nil {
+                    index = Int(step > 0 ? ceil(start) : floor(start))
+                } else {
+                    index = Int(start.rounded()) + step
+                }
+                destination = step > 0 ? max(destination, index) : min(destination, index)
+            }
+            endPagerDrag()
+            settlePager(at: min(drag.range.upperBound, max(drag.range.lowerBound, destination)))
+        case .cancelled, .failed:
+            guard drag != nil else { return }
+            endPagerDrag()
+            let index = selectedEndpoint.flatMap { visualEndpoints.firstIndex(of: $0) } ?? 0
+            settlePager(at: index)
+        default:
+            break
+        }
+    }
+
+    private func beginPaging() {
+        guard !pagingInProgress else { return }
+        pagingInProgress = true
         for page in pages.values { page.table.setPagerUpdatesDeferred(true) }
     }
 
-    func scrollViewDidEndDragging(_: UIScrollView, willDecelerate decelerate: Bool) {
-        guard swipeInProgress else { return }
-        if decelerate {
-            watchSwipeSettlement()
-        } else {
-            finishSwipe()
-        }
+    private func endPagerDrag() {
+        guard drag != nil else { return }
+        drag = nil
+        for page in pages.values { page.table.setHorizontalPagerDragActive(false) }
     }
 
-    func scrollViewDidEndDecelerating(_: UIScrollView) {
-        guard swipeInProgress else { return }
-        if pager.isTracking || pager.isDragging {
-            if !pager.isDragging { watchSwipeSettlement() }
-        } else {
-            finishSwipe()
-        }
-    }
-
-    private func watchSwipeSettlement() {
-        guard swipeSettlementTimer == nil else { return }
-        // A touch can stop deceleration without an end callback or a new horizontal drag.
-        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            guard let self, !pager.isTracking, !pager.isDragging, !pager.isDecelerating else { return }
-            finishSwipe()
-        }
-        swipeSettlementTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
-    }
-
-    private func stopWatchingSwipeSettlement() {
-        swipeSettlementTimer?.invalidate()
-        swipeSettlementTimer = nil
-    }
-
-    private func endSwipe() {
-        stopWatchingSwipeSettlement()
-        swipeInProgress = false
+    private func endPaging(cancelGesture: Bool = false) {
+        pager.stopSettlement()
+        endPagerDrag()
+        pagingInProgress = false
+        if cancelGesture { pager.cancelTouches() }
         for page in pages.values { page.table.setPagerUpdatesDeferred(false) }
         view.setNeedsLayout()
     }
 
-    private func finishSwipe() {
-        guard swipeInProgress else { return }
-        let order = laidOutDirection == .rightToLeft ? Array(endpoints.reversed()) : endpoints
-        let width = laidOutSize.width
-        let endpoint = width > 0 ? order[safe: Int((pager.contentOffset.x / width).rounded())] : nil
-        endSwipe()
-        if let endpoint, endpoint != selectedEndpoint, source?.availableTimelineEndpoints.contains(endpoint) == true {
-            select(endpoint, animated: false, userInitiated: true)
-        } else {
-            positionPager(animated: false)
+    private func settlePager(at index: Int) {
+        guard let endpoint = visualEndpoints[safe: index] else {
+            endPaging()
+            if needsEndpointUpdate { updateEndpoints() }
+            return
         }
-        if needsEndpointUpdate { updateEndpoints() }
+        beginPaging()
+        pager.settle(at: index, animated: !UIAccessibility.isReduceMotionEnabled) { [weak self] in
+            guard let self else { return }
+            endPaging()
+            if endpoint != selectedEndpoint, source?.availableTimelineEndpoints.contains(endpoint) == true {
+                select(endpoint, animated: false, userInitiated: true)
+            } else {
+                positionPager(animated: false)
+                if let selectedEndpoint, let table = pages[selectedEndpoint]?.table {
+                    updateHeader(for: table.scrollView)
+                }
+            }
+            if needsEndpointUpdate { updateEndpoints() }
+        }
     }
 }
 
@@ -561,27 +627,150 @@ private final class FeedPage: UIView {
     }
 }
 
-private final class TimelinePager: UIScrollView {
+/// Owns horizontal movement instead of relying on UIScrollView's paging
+/// deceleration. The model offset is the displayed offset on every frame,
+/// so hit testing and a new drag both use the exact position being grabbed.
+private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
+    private struct Settlement {
+        let index: Int
+        let completion: () -> Void
+    }
+
+    @MainActor
+    private final class FrameTarget: NSObject {
+        weak var pager: TimelinePager?
+
+        @objc func tick(_ link: CADisplayLink) { pager?.advanceSettlement(to: link.targetTimestamp) }
+    }
+
+    private var settlement: Settlement?
+    private var displayLink: CADisplayLink?
+    private let frameTarget = FrameTarget()
+    private var settlementStartX: CGFloat = 0
+    private var settlementStartTime: CFTimeInterval = 0
+    private var settlementDuration: CFTimeInterval = 0
+    private let catchGesture = UILongPressGestureRecognizer()
+    let panGestureRecognizer = UIPanGestureRecognizer()
+    var pageCount = 0
+    var offsetX: CGFloat {
+        get { bounds.origin.x }
+        set {
+            guard bounds.origin.x != newValue else { return }
+            UIView.performWithoutAnimation { bounds.origin.x = newValue }
+        }
+    }
+
+    var isMoving: Bool {
+        settlement != nil || panGestureRecognizer.state == .began || panGestureRecognizer.state == .changed
+    }
+
+    var onPan: ((UIPanGestureRecognizer) -> Void)?
     var onAccessibilityPage: ((Int) -> Bool)?
     var onWindowChanged: ((Bool) -> Void)?
 
     init() {
         super.init(frame: .zero)
-        contentInsetAdjustmentBehavior = .never
-        showsHorizontalScrollIndicator = false
-        showsVerticalScrollIndicator = false
-        scrollsToTop = false
-        bounces = false
-        isPagingEnabled = true
-        isDirectionalLockEnabled = true
+        clipsToBounds = true
+        frameTarget.pager = self
+
+        panGestureRecognizer.maximumNumberOfTouches = 1
+        panGestureRecognizer.delegate = self
+        panGestureRecognizer.addTarget(self, action: #selector(handlePan(_:)))
+        addGestureRecognizer(panGestureRecognizer)
+
+        // Capture a moving page on touch-down, but never compete with normal
+        // taps at rest. Other pans (vertical feeds, galleries) may still begin.
+        catchGesture.minimumPressDuration = 0
+        catchGesture.allowableMovement = .greatestFiniteMagnitude
+        catchGesture.delaysTouchesEnded = false
+        catchGesture.delegate = self
+        catchGesture.addTarget(self, action: #selector(handleCatch(_:)))
+        addGestureRecognizer(catchGesture)
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    deinit { displayLink?.invalidate() }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         onWindowChanged?(window != nil)
+    }
+
+    func settle(at index: Int, animated: Bool, completion: @escaping () -> Void) {
+        stopSettlement()
+        let targetX = CGFloat(index) * bounds.width
+        guard animated, window != nil, abs(offsetX - targetX) > 0.5 else {
+            offsetX = targetX
+            completion()
+            return
+        }
+        settlement = Settlement(index: index, completion: completion)
+        resumeSettlement()
+    }
+
+    @discardableResult
+    func stopSettlement() -> Int? {
+        let index = settlement?.index
+        settlement = nil
+        pauseSettlement()
+        return index
+    }
+
+    func cancelTouches() {
+        if panGestureRecognizer.isEnabled {
+            panGestureRecognizer.isEnabled = false
+            panGestureRecognizer.isEnabled = true
+        }
+        catchGesture.isEnabled = false
+        catchGesture.isEnabled = true
+    }
+
+    private func pauseSettlement() {
+        displayLink?.invalidate()
+        displayLink = nil
+    }
+
+    private func resumeSettlement() {
+        guard let settlement, displayLink == nil else { return }
+        let width = bounds.width
+        let remaining = abs(offsetX - CGFloat(settlement.index) * width) / max(1, width)
+        settlementStartX = offsetX
+        settlementStartTime = CACurrentMediaTime()
+        settlementDuration = min(0.34, max(0.13, Double(remaining) * 0.30))
+        let link = CADisplayLink(target: frameTarget, selector: #selector(FrameTarget.tick(_:)))
+        displayLink = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    private func advanceSettlement(to timestamp: CFTimeInterval) {
+        guard let settlement else { return }
+        let progress = CGFloat(min(1, max(0, (timestamp - settlementStartTime) / settlementDuration)))
+        let targetX = CGFloat(settlement.index) * bounds.width
+        if progress == 1 {
+            offsetX = targetX
+            stopSettlement()
+            settlement.completion()
+        } else {
+            let remaining = 1 - progress
+            offsetX = targetX + (settlementStartX - targetX) * remaining * remaining * remaining
+        }
+    }
+
+    @objc private func handlePan(_ pan: UIPanGestureRecognizer) { onPan?(pan) }
+
+    @objc private func handleCatch(_ gesture: UILongPressGestureRecognizer) {
+        switch gesture.state {
+        case .began: pauseSettlement()
+        case .ended, .cancelled: resumeSettlement()
+        default: break
+        }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer === catchGesture else { return true }
+        return displayLink != nil && isOutsideSystemEdges(touch.location(in: window))
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -591,7 +780,11 @@ private final class TimelinePager: UIScrollView {
         return acceptsHorizontalPan(panGestureRecognizer) && super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
 
-    @objc func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === catchGesture || other === catchGesture {
+            let peer = gestureRecognizer === catchGesture ? other : gestureRecognizer
+            return peer is UIPanGestureRecognizer || peer is UISwipeGestureRecognizer
+        }
         // Only pair the pager with the ListViewKit surface. The pager's own
         // shouldBegin direction check rejects vertical starts; galleries and
         // UIKit's navigation pop keep their existing arbitration.
@@ -600,22 +793,24 @@ private final class TimelinePager: UIScrollView {
         return other === feed.scrollView.panGestureRecognizer
     }
 
+    private func isOutsideSystemEdges(_ point: CGPoint) -> Bool {
+        guard let window else { return true }
+        return point.x >= window.bounds.minX + 20 && point.x <= window.bounds.maxX - 20
+    }
+
     func acceptsHorizontalPan(_ pan: UIPanGestureRecognizer) -> Bool {
-        guard isScrollEnabled, bounds.width > 0 else { return false }
+        guard pageCount > 1, panGestureRecognizer.isEnabled, bounds.width > 0 else { return false }
         let translation = pan.translation(in: self)
         // Translation is shared by both recognizers and more stable than instantaneous velocity.
         guard abs(translation.x) > abs(translation.y) * 1.6 else { return false }
-        let maxX = max(0, contentSize.width - bounds.width)
-        if translation.x > 0, contentOffset.x <= 0.5 { return false }
-        if translation.x < 0, contentOffset.x >= maxX - 0.5 { return false }
+        let maxX = CGFloat(pageCount - 1) * bounds.width
+        if translation.x > 0, offsetX <= 0.5 { return false }
+        if translation.x < 0, offsetX >= maxX - 0.5 { return false }
 
         // Start-boundary and descendant checks give system edge gestures and inline galleries priority.
         let point = pan.location(in: self)
         let start = CGPoint(x: point.x - translation.x, y: point.y - translation.y)
-        if let window {
-            let x = convert(start, to: window).x
-            guard x >= window.bounds.minX + 20, x <= window.bounds.maxX - 20 else { return false }
-        }
+        guard isOutsideSystemEdges(convert(start, to: window)) else { return false }
         var hit = hitTest(start, with: nil)
         while let view = hit, view !== self, !(view.superview is TimelineFeedView) {
             let hasOwnSwipe = view.gestureRecognizers?.contains { $0.isEnabled && ($0 is UIPanGestureRecognizer || $0 is UISwipeGestureRecognizer) } ?? false
@@ -661,17 +856,18 @@ final class TimelineAwareImagePreviewButton: UIButton, UIGestureRecognizerDelega
         guard let pager = timelinePager else { return false }
         // A contact that catches the moving pager is not an image tap, even
         // if it stops deceleration before lifting. Evaluate each new touch.
-        return !pager.isDragging && !pager.isDecelerating
+        return !pager.isMoving
     }
 
     func gestureRecognizer(_: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
-        guard let pager = timelinePager, let scrollView = other.view as? UIScrollView,
-              other === scrollView.panGestureRecognizer else { return false }
-        return scrollView === pager || scrollView.superview is TimelineFeedView
+        guard let pager = timelinePager else { return false }
+        if other === pager.panGestureRecognizer { return true }
+        guard let scrollView = other.view as? UIScrollView else { return false }
+        return other === scrollView.panGestureRecognizer && scrollView.superview is TimelineFeedView
     }
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
-        guard isEnabled, let pager = timelinePager, !pager.isDragging, !pager.isDecelerating,
+        guard isEnabled, let pager = timelinePager, !pager.isMoving,
               point(inside: tap.location(in: self), with: nil) else { return }
         sendActions(for: .touchUpInside)
     }

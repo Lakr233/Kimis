@@ -22,6 +22,9 @@ class BookmarkController: ViewController {
     let tableView = BookmarkTableView()
     let refreshControl = UIRefreshControl()
 
+    private let loadingBarIndicator = UIActivityIndicatorView()
+    private lazy var loadingBarItem = UIBarButtonItem(customView: loadingBarIndicator)
+
     var indicators = [UIActivityIndicatorView]()
 
     override func viewDidLoad() {
@@ -54,10 +57,6 @@ class BookmarkController: ViewController {
                 self?.updateIndicators(value)
             }
             .store(in: &tableView.cancellable)
-
-        let indicator = UIActivityIndicatorView()
-        navigationItem.rightBarButtonItem = .init(customView: indicator)
-        indicators.append(indicator)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -86,8 +85,12 @@ class BookmarkController: ViewController {
 
     func updateIndicators(_ value: Bool) {
         if value {
+            loadingBarIndicator.startAnimating()
+            navigationItem.rightBarButtonItem = loadingBarItem
             indicators.forEach { $0.startAnimating() }
         } else {
+            navigationItem.rightBarButtonItem = nil
+            loadingBarIndicator.stopAnimating()
             indicators.forEach { $0.stopAnimating() }
         }
     }
@@ -99,7 +102,9 @@ extension BookmarkController: LLNavControllerAttachable, LLNavScrollableRoot {
     func createRightBarView() -> UIView? {
         let view = UIView()
         let indicator = UIActivityIndicatorView()
+        indicator.hidesWhenStopped = true
         indicators.append(indicator)
+        if source?.bookmark.updating == true { indicator.startAnimating() }
         view.addSubview(indicator)
         indicator.snp.makeConstraints { make in
             make.centerY.equalToSuperview()

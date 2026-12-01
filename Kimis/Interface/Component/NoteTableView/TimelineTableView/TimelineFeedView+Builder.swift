@@ -18,7 +18,7 @@ extension TimelineFeedView {
         var capturesRevision = false
 
         let item = DispatchWorkItem {
-            guard self.canApplyPagerUpdate() else { return }
+            guard self.canApplyPagerUpdate(allowInitialRender: true) else { return }
             original = self.patchResult
             width = self.bounds.width
             contentSizeCategory = self.traitCollection.preferredContentSizeCategory
@@ -181,7 +181,9 @@ extension TimelineFeedView {
         }
         renderQueue.asyncAndWait(execute: render)
         let item = DispatchWorkItem {
-            guard self.canApplyRender(width: width, contentSizeCategory: contentSizeCategory) else { return }
+            guard self.canApplyRender(
+                width: width, contentSizeCategory: contentSizeCategory, allowInitialRender: !source.context.isEmpty,
+            ) else { return }
             self.prepareViewportForFontChange(to: contentSizeCategory)
             self.refreshDisplay(source)
             self.didRender(usingWidth: width, contentSizeCategory: contentSizeCategory)

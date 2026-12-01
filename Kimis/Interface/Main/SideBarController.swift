@@ -135,6 +135,13 @@ private class SideBarControlPanelView: UIView {
     let postButton = PostButton()
 
     init() {
+        let favorites = PanelButton(
+            target: { SideBarControlPanelView.makeMainScene(BookmarkController()) },
+            image: .fluent(.bookmark_filled),
+        )
+        favorites.button.accessibilityLabel = String(localized: "Favorites")
+        favorites.button.accessibilityIdentifier = "navigation.favorites"
+
         controlList = [
             .init(
                 target: { SideBarControlPanelView.makeMainScene(LargeTimelineController()) },
@@ -149,10 +156,7 @@ private class SideBarControlPanelView: UIView {
                 image: .fluent(.alert_filled),
                 badgePublisher: Account.shared.source?.notifications.$badge,
             ),
-            .init(
-                target: { SideBarControlPanelView.makeMainScene(BookmarkController()) },
-                image: .fluent(.bookmark_filled),
-            ),
+            favorites,
             .init(
                 target: { SideBarControlPanelView.makeMainScene(CurrentUserViewController()) },
                 displayingView: AccountAvatarView(),

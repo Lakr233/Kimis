@@ -3,14 +3,8 @@ import Module
 import Source
 import UIKit
 
-final class DiscoverSearchController: SearchController {
-    init(serviceForSource: @escaping (Source) -> SearchResultsService = SearchResultsService.init(source:)) {
-        super.init(showsBookmarks: true, serviceForSource: serviceForSource)
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
-}
+/// The Discover tab uses the same landing and search behavior as the sidebar.
+final class DiscoverSearchController: SearchController {}
 
 @MainActor
 final class SearchDiscoverLanding: NSObject {
@@ -34,6 +28,21 @@ final class SearchDiscoverLanding: NSObject {
         }
     }
 
+    private enum Item: Hashable {
+        case controls
+        case topic(String)
+        case user(String)
+        case status(Section)
+
+        var destination: (ControllerRouting.RoutingTag, String)? {
+            switch self {
+            case let .topic(tag): (.hashtag, tag)
+            case let .user(id): (.user, id)
+            case .controls, .status: nil
+            }
+        }
+    }
+
     private let controls: UIView
     private var controlsHeight: CGFloat = 56
     var onSelect: ((ControllerRouting.RoutingTag, String) -> Void)?
@@ -42,8 +51,8 @@ final class SearchDiscoverLanding: NSObject {
     private weak var source: Source?
     private var generation = UUID()
     private var trendingSubscription: AnyCancellable?
-    private var topics: [Trending] = []
-    private var users: [UserProfile] = []
+    private var topics: [String: Trending] = [:]
+    private var users: [String: UserProfile] = [:]
     private var loadingTopics = true
     private var loadingUsers = true
 
@@ -61,18 +70,31 @@ final class SearchDiscoverLanding: NSObject {
     private let statusRegistration = UICollectionView.CellRegistration<StatusCell, Section> { cell, _, section in
         cell.label.text = section.emptyMessage
     }
-    private let headerRegistration = UICollectionView.SupplementaryRegistration<Header>(elementKind: UICollectionView.elementKindSectionHeader) { header, _, indexPath in
-        header.label.text = Section.allCases[indexPath.section].title
-    }
+    private let headerRegistration = UICollectionView.SupplementaryRegistration<Header>(elementKind: UICollectionView.elementKindSectionHeader) { _, _, _ in }
+
+    private lazy var dataSource: UICollectionViewDiffableDataSource<Section, Item> = {
+        let dataSource = UICollectionViewDiffableDataSource<Section, Item>(collectionView: collectionView) { [weak self] collectionView, indexPath, item in
+            self?.makeCell(in: collectionView, at: indexPath, for: item)
+        }
+        dataSource.supplementaryViewProvider = { [weak self] collectionView, _, indexPath in
+            guard let self, let section = self.dataSource.sectionIdentifier(for: indexPath.section) else { return nil }
+            let header = collectionView.dequeueConfiguredReusableSupplementary(using: self.headerRegistration, for: indexPath)
+            header.label.text = section.title
+            return header
+        }
+        return dataSource
+    }()
 
     private(set) lazy var collectionView: UICollectionView = {
         let layout = UICollectionViewCompositionalLayout { [weak self] index, environment in
-            guard let self else { return nil }
-            if Section.allCases[index] == .controls {
+            // The controls and both browse sections always exist, in this order.
+            guard let self, let sectionID = Section(rawValue: index) else { return nil }
+            if sectionID == .controls {
                 let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(self.controlsHeight))
                 let item = NSCollectionLayoutItem(layoutSize: size)
                 return NSCollectionLayoutSection(group: .vertical(layoutSize: size, subitems: [item]))
             }
+            // Keep 16 pt of scrollable space after the last row, in addition to bar insets.
             let section = DiscoverCollectionView.gridSection(in: environment, bottomInset: 16)
             section.boundarySupplementaryItems = [NSCollectionLayoutBoundarySupplementaryItem(
                 layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(30)),
@@ -83,12 +105,11 @@ final class SearchDiscoverLanding: NSObject {
         }
         let collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
         collectionView.backgroundColor = .systemBackground
-        collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.contentInsetAdjustmentBehavior = .always
         collectionView.keyboardDismissMode = .interactive
         collectionView.alwaysBounceVertical = true
         collectionView.allowsFocus = true
         collectionView.accessibilityIdentifier = "search.discover"
-        collectionView.dataSource = self
         collectionView.delegate = self
         return collectionView
     }()
@@ -96,6 +117,12 @@ final class SearchDiscoverLanding: NSObject {
     init(controls: UIView) {
         self.controls = controls
         super.init()
+        var snapshot = NSDiffableDataSourceSnapshot<Section, Item>()
+        snapshot.appendSections(Section.allCases)
+        snapshot.appendItems([.controls], toSection: .controls)
+        snapshot.appendItems([.status(.trending)], toSection: .trending)
+        snapshot.appendItems([.status(.popularUsers)], toSection: .popularUsers)
+        dataSource.apply(snapshot, animatingDifferences: false)
     }
 
     func setControlsHeight(_ height: CGFloat) {
@@ -108,13 +135,12 @@ final class SearchDiscoverLanding: NSObject {
         source = nil
         generation = UUID()
         trendingSubscription = nil
-        updateSections([Section.trending.rawValue, Section.popularUsers.rawValue]) {
-            self.topics = []
-            self.users = []
-            self.loadingTopics = true
-            self.loadingUsers = true
-        }
-        collectionView.setContentOffset(.zero, animated: false)
+        topics = [:]
+        users = [:]
+        loadingTopics = true
+        loadingUsers = true
+        updateSections([.trending: [], .popularUsers: []])
+        collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.adjustedContentInset.top), animated: false)
     }
 
     func loadIfNeeded(source: Source?) {
@@ -128,10 +154,14 @@ final class SearchDiscoverLanding: NSObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak source] topics, updating in
                 guard let self, let source, source === Account.shared.source, self.generation == generation else { return }
-                self.updateSections([Section.trending.rawValue]) {
-                    self.topics = topics
-                    self.loadingTopics = updating
+                self.loadingTopics = updating
+                self.topics = [:]
+                let items = topics.compactMap { topic -> Item? in
+                    guard self.topics[topic.tag] == nil else { return nil }
+                    self.topics[topic.tag] = topic
+                    return .topic(topic.tag)
                 }
+                self.updateSections([.trending: items])
             }
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -142,82 +172,72 @@ final class SearchDiscoverLanding: NSObject {
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, source === Account.shared.source, self.generation == generation else { return }
-                self.updateSections([Section.popularUsers.rawValue]) {
-                    self.users = users
-                    self.loadingUsers = false
+                self.loadingUsers = false
+                self.users = [:]
+                let items = users.compactMap { user -> Item? in
+                    guard self.users[user.userId] == nil else { return nil }
+                    self.users[user.userId] = user
+                    return .user(user.userId)
                 }
+                self.updateSections([.popularUsers: items])
             }
         }
     }
 
-    private func updateSections(_ indexes: IndexSet, changes: @escaping () -> Void) {
-        // Only update browse data. Reloading the collection would recycle a focused search field.
-        UIView.performWithoutAnimation {
-            collectionView.performBatchUpdates {
-                changes()
-                self.collectionView.reloadSections(indexes)
-            }
+    private func updateSections(_ sections: [Section: [Item]]) {
+        var snapshot = dataSource.snapshot()
+        var updated: [Item] = []
+        for (section, content) in sections {
+            let items = content.isEmpty ? [.status(section)] : content
+            let previous = Set(snapshot.itemIdentifiers(inSection: section))
+            snapshot.deleteItems(Array(previous))
+            snapshot.appendItems(items, toSection: section)
+            updated += items.filter { previous.contains($0) }
         }
-        onUpdate?()
-    }
-}
-
-extension SearchDiscoverLanding: UICollectionViewDataSource, UICollectionViewDelegate {
-    func numberOfSections(in _: UICollectionView) -> Int { Section.allCases.count }
-
-    func collectionView(_: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        switch Section.allCases[section] {
-        case .controls: 1
-        case .trending: max(1, topics.count)
-        case .popularUsers: max(1, users.count)
-        }
+        // Refresh retained browse cells in place. Never reconfigure the focused controls cell.
+        snapshot.reconfigureItems(updated)
+        dataSource.apply(snapshot, animatingDifferences: false) { [weak self] in self?.onUpdate?() }
     }
 
-    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        let section = Section.allCases[indexPath.section]
-        switch section {
+    private func makeCell(in collectionView: UICollectionView, at indexPath: IndexPath, for item: Item) -> UICollectionViewCell? {
+        let cell: DiscoverCollectionCell
+        switch item {
         case .controls:
             return collectionView.dequeueConfiguredReusableCell(using: controlsRegistration, for: indexPath, item: controls)
-        case .trending where !topics.isEmpty:
-            let topic = topics[indexPath.item]
-            let cell = collectionView.dequeueConfiguredReusableCell(using: topicRegistration, for: indexPath, item: topic)
-            cell.onSelect = { [weak self] in self?.onSelect?(.hashtag, topic.tag) }
-            return cell
-        case .popularUsers where !users.isEmpty:
-            let user = users[indexPath.item]
-            let cell = collectionView.dequeueConfiguredReusableCell(using: userRegistration, for: indexPath, item: user)
-            cell.onSelect = { [weak self] in self?.onSelect?(.user, user.userId) }
-            return cell
-        default:
+        case let .topic(tag):
+            guard let topic = topics[tag] else { return nil }
+            cell = collectionView.dequeueConfiguredReusableCell(using: topicRegistration, for: indexPath, item: topic)
+        case let .user(id):
+            guard let user = users[id] else { return nil }
+            cell = collectionView.dequeueConfiguredReusableCell(using: userRegistration, for: indexPath, item: user)
+        case let .status(section):
             let cell = collectionView.dequeueConfiguredReusableCell(using: statusRegistration, for: indexPath, item: section)
             cell.setLoading(section == .trending ? loadingTopics : loadingUsers, label: section.title)
             return cell
         }
+        cell.onSelect = { [weak self] in self?.select(item) }
+        return cell
     }
 
-    func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind _: String, at indexPath: IndexPath) -> UICollectionReusableView {
-        collectionView.dequeueConfiguredReusableSupplementary(using: headerRegistration, for: indexPath)
+    private func select(_ item: Item) {
+        guard let (tag, id) = item.destination else { return }
+        onSelect?(tag, id)
     }
+}
 
+extension SearchDiscoverLanding: UICollectionViewDelegate {
     func collectionView(_: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
-        isContentItem(at: indexPath)
+        dataSource.itemIdentifier(for: indexPath)?.destination != nil
     }
 
     func collectionView(_: UICollectionView, canFocusItemAt indexPath: IndexPath) -> Bool {
-        isContentItem(at: indexPath)
-    }
-
-    private func isContentItem(at indexPath: IndexPath) -> Bool {
-        switch Section.allCases[indexPath.section] {
-        case .controls: false
-        case .trending: topics.indices.contains(indexPath.item)
-        case .popularUsers: users.indices.contains(indexPath.item)
-        }
+        dataSource.itemIdentifier(for: indexPath)?.destination != nil
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        let item = dataSource.itemIdentifier(for: indexPath)
         collectionView.deselectItem(at: indexPath, animated: true)
-        (collectionView.cellForItem(at: indexPath) as? DiscoverCollectionCell)?.onSelect?()
+        if let item { select(item) }
     }
 }
 

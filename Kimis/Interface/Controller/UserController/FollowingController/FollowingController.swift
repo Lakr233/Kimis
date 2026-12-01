@@ -16,6 +16,9 @@ class FollowingController: ViewController {
     let refreshControl = UIRefreshControl()
 
     @Published var isLoading = false
+    private let loadingBarIndicator = UIActivityIndicatorView()
+    private lazy var loadingBarItem = UIBarButtonItem(customView: loadingBarIndicator)
+
     var progressIndicators = [UIActivityIndicatorView]() {
         didSet { updateIndicator(isLoading) }
     }
@@ -65,17 +68,17 @@ class FollowingController: ViewController {
             }
             .store(in: &tableView.cancellable)
 
-        let indicator = UIActivityIndicatorView()
-        progressIndicators.append(indicator)
-        navigationItem.rightBarButtonItem = .init(customView: indicator)
-
         loadMore()
     }
 
     func updateIndicator(_ isLoading: Bool) {
         if isLoading {
+            loadingBarIndicator.startAnimating()
+            navigationItem.rightBarButtonItem = loadingBarItem
             progressIndicators.forEach { $0.startAnimating() }
         } else {
+            navigationItem.rightBarButtonItem = nil
+            loadingBarIndicator.stopAnimating()
             progressIndicators.forEach { $0.stopAnimating() }
         }
     }
@@ -122,6 +125,7 @@ extension FollowingController: LLNavControllerAttachable {
     func createRightBarView() -> UIView? {
         let view = UIView()
         let indicator = UIActivityIndicatorView()
+        indicator.hidesWhenStopped = true
         view.addSubview(indicator)
         progressIndicators.append(indicator)
         indicator.snp.makeConstraints { make in

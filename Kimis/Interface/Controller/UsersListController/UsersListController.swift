@@ -27,7 +27,12 @@ class UsersListController: ViewController {
     @DefaultButton(icon: .fluent(.arrow_counterclockwise_filled))
     var refreshButton: UIButton
 
-    let refreshIndicator = UIActivityIndicatorView()
+    let refreshIndicator: UIActivityIndicatorView = {
+        let view = UIActivityIndicatorView()
+        view.hidesWhenStopped = true
+        view.isHidden = true
+        return view
+    }()
 
     init() {
         super.init(nibName: nil, bundle: nil)
