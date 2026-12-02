@@ -6,7 +6,6 @@
 //
 
 import Combine
-import GlyphixTextFx
 import UIKit
 
 extension TimelineFeedView {
@@ -65,7 +64,7 @@ extension NoteTableView {
         }()
 
         let icon = UIImageView()
-        let label = GlyphixTextLabel()
+        let label = UILabel()
         let button = UIButton()
 
         private var _realCount: Int = 0 {
@@ -147,14 +146,25 @@ extension NoteTableView {
         }
 
         func updateCount() {
-            if count > 99 {
-                label.text = "++"
-            } else {
-                label.text = String(count)
-            }
-            if count <= 0 {
+            guard count > 0 else {
                 label.text = ""
                 dismiss()
+                return
+            }
+            let text = count > 99 ? "++" : String(count)
+            guard label.text != text else { return }
+            if window != nil, wrapper.alpha == 1, label.text?.isEmpty == false,
+               UIView.areAnimationsEnabled, !UIAccessibility.isReduceMotionEnabled
+            {
+                UIView.transition(
+                    with: label,
+                    duration: 0.15,
+                    options: [.transitionCrossDissolve, .beginFromCurrentState],
+                    animations: { self.label.text = text },
+                    completion: nil,
+                )
+            } else {
+                label.text = text
             }
         }
 

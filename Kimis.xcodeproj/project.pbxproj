@@ -10,7 +10,6 @@
 		5011D503293B477C0088173F /* IDNA in Frameworks */ = {isa = PBXBuildFile; productRef = 5011D502293B477C0088173F /* IDNA */; };
 		50443F862927B9190077523F /* Source in Frameworks */ = {isa = PBXBuildFile; productRef = 50443F852927B9190077523F /* Source */; };
 		505318F6297EAC07005E30DE /* KeychainAccess in Frameworks */ = {isa = PBXBuildFile; productRef = 505318F5297EAC07005E30DE /* KeychainAccess */; };
-		5066F6962E8BD63300857C1E /* GlyphixTextFx in Frameworks */ = {isa = PBXBuildFile; productRef = 5066F6952E8BD63300857C1E /* GlyphixTextFx */; };
 		50BED21429277D7800C9D7E2 /* SnapKit in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED21329277D7800C9D7E2 /* SnapKit */; };
 		50BED21D29277E6500C9D7E2 /* SwifterSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED21C29277E6500C9D7E2 /* SwifterSwift */; };
 		50BED22029277EC200C9D7E2 /* SDWebImage in Frameworks */ = {isa = PBXBuildFile; productRef = 50BED21F29277EC200C9D7E2 /* SDWebImage */; };
@@ -62,7 +61,6 @@
 				505318F6297EAC07005E30DE /* KeychainAccess in Frameworks */,
 				50443F862927B9190077523F /* Source in Frameworks */,
 				50BED22029277EC200C9D7E2 /* SDWebImage in Frameworks */,
-				5066F6962E8BD63300857C1E /* GlyphixTextFx in Frameworks */,
 				FB1200000000000000000300 /* ListViewKit in Frameworks */,
 				FB1200000000000000000100 /* Litext in Frameworks */,
 				FB1200000000000000000200 /* MarkdownView in Frameworks */,
@@ -128,7 +126,6 @@
 				50443F852927B9190077523F /* Source */,
 				5011D502293B477C0088173F /* IDNA */,
 				505318F5297EAC07005E30DE /* KeychainAccess */,
-				5066F6952E8BD63300857C1E /* GlyphixTextFx */,
 				FB1200000000000000000302 /* ListViewKit */,
 				FB1200000000000000000102 /* Litext */,
 				FB1200000000000000000202 /* MarkdownView */,
@@ -178,7 +175,6 @@
 				50BED2242927802700C9D7E2 /* XCRemoteSwiftPackageReference "SPIndicator" */,
 				5011D501293B477C0088173F /* XCRemoteSwiftPackageReference "IDNA-Cocoa" */,
 				505318F4297EAC07005E30DE /* XCRemoteSwiftPackageReference "KeychainAccess" */,
-				5066F6942E8BD63300857C1E /* XCRemoteSwiftPackageReference "GlyphixTextFx" */,
 				FB1200000000000000000301 /* XCRemoteSwiftPackageReference "ListViewKit" */,
 				FB1200000000000000000101 /* XCRemoteSwiftPackageReference "Litext" */,
 				FB1200000000000000000201 /* XCRemoteSwiftPackageReference "MarkdownView" */,
@@ -525,14 +521,6 @@
 				minimumVersion = 0.0.0;
 			};
 		};
-		5066F6942E8BD63300857C1E /* XCRemoteSwiftPackageReference "GlyphixTextFx" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/ktiays/GlyphixTextFx/";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.3.7;
-			};
-		};
 		50BED21229277D7800C9D7E2 /* XCRemoteSwiftPackageReference "SnapKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/SnapKit/SnapKit.git";
@@ -620,11 +608,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 505318F4297EAC07005E30DE /* XCRemoteSwiftPackageReference "KeychainAccess" */;
 			productName = KeychainAccess;
-		};
-		5066F6952E8BD63300857C1E /* GlyphixTextFx */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 5066F6942E8BD63300857C1E /* XCRemoteSwiftPackageReference "GlyphixTextFx" */;
-			productName = GlyphixTextFx;
 		};
 		50BED21329277D7800C9D7E2 /* SnapKit */ = {
 			isa = XCSwiftPackageProductDependency;

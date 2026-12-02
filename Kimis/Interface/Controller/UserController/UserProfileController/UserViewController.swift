@@ -6,7 +6,6 @@
 //
 
 import Combine
-import GlyphixTextFx
 import Source
 import UIKit
 
@@ -73,7 +72,13 @@ class UserViewController: ViewController, RouterDatable {
     }
 
     let titleView = UIView()
-    let titleTextView = GlyphixTextLabel()
+    let titleTextView: UILabel = {
+        let label = UILabel()
+        label.font = .systemFont(ofSize: UIFont.labelFontSize)
+        label.textColor = .label
+        label.textAlignment = .center
+        return label
+    }()
 
     init() {
         super.init(nibName: nil, bundle: nil)
@@ -123,7 +128,6 @@ class UserViewController: ViewController, RouterDatable {
 
         navigationItem.titleView = titleView
         titleView.addSubview(titleTextView)
-        titleTextView.textAlignment = .center
         titleTextView.snp.makeConstraints { make in
             make.edges.equalToSuperview()
         }

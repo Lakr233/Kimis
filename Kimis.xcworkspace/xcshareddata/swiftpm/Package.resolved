@@ -10,30 +10,12 @@
       }
     },
     {
-      "identity" : "choreographer",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/unixzii/Choreographer",
-      "state" : {
-        "revision" : "04dc84bfe380b8c5910ed7d0607765fddedd0460",
-        "version" : "0.2.0"
-      }
-    },
-    {
       "identity" : "displaylink",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Lakr233/DisplayLink.git",
       "state" : {
         "revision" : "41bea2661e04bebcb1c4f15fc0b6197850100fdd",
         "version" : "3.0.1"
-      }
-    },
-    {
-      "identity" : "glyphixtextfx",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/ktiays/GlyphixTextFx/",
-      "state" : {
-        "revision" : "0905b4b32a0eb5ef1937b79e5a39aec51ae50c2f",
-        "version" : "2.3.7"
       }
     },
     {
@@ -97,15 +79,6 @@
       "state" : {
         "revision" : "c8c029d7f50998554d6ef863b894e329def82ccb",
         "version" : "4.8.7"
-      }
-    },
-    {
-      "identity" : "respring",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/ktiays/Respring",
-      "state" : {
-        "revision" : "12235ff6f69764340cbf3d808526f004461966d4",
-        "version" : "1.2.0"
       }
     },
     {
@@ -187,15 +160,6 @@
       "state" : {
         "revision" : "fa8244ed032f4a1ade4cb0571bf87d2f1a9fd2d7",
         "version" : "1.7.3"
-      }
-    },
-    {
-      "identity" : "with",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/ktiays/With",
-      "state" : {
-        "revision" : "98edf55b91436b2c13a76fc2b66dc3b34627d8d4",
-        "version" : "2.1.5"
       }
     }
   ],

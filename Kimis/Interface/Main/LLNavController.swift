@@ -6,7 +6,6 @@
 //
 
 import Combine
-import GlyphixTextFx
 import UIKit
 
 // attach a customized view to the right of the navigation bar
@@ -84,10 +83,10 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
     let titleContainer: UIView = .init()
 
-    let titleLabel: GlyphixTextLabel = {
-        let view = GlyphixTextLabel()
+    let titleLabel: UILabel = {
+        let view = UILabel()
         view.text = "Misskey"
-        view.textAlignment = .leading
+        view.textAlignment = .left
         view.textColor = .systemBlackAndWhite
         view.font = .systemFont(ofSize: 20, weight: .semibold)
         return view
