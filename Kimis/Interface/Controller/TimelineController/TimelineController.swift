@@ -727,9 +727,13 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard motion != nil else { return super.hitTest(point, with: event) }
-        // The touch must reach the feed/gallery under the finger, not the one
-        // under the animator's model destination. The viewport itself is fixed.
+        // System-edge touches do not run the catcher. Keep their normal UIKit
+        // routing rather than pairing a presentation hit with model coordinates.
+        guard motion != nil, isOutsideSystemEdges(convert(point, to: window)) else {
+            return super.hitTest(point, with: event)
+        }
+        // The catcher will freeze the track for the touched feed/gallery, not
+        // the one under the animator's model destination.
         guard isUserInteractionEnabled, !isHidden, alpha > 0.01, self.point(inside: point, with: event) else { return nil }
         let trackPoint = CGPoint(x: point.x + displayedOffsetX, y: point.y)
         return track.hitTest(trackPoint, with: event) ?? self
@@ -763,6 +767,9 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
         // taps at rest. Other pans (vertical feeds, galleries) may still begin.
         catchGesture.minimumPressDuration = 0
         catchGesture.allowableMovement = .greatestFiniteMagnitude
+        // Hold the hit view's touchesBegan until the zero-delay catcher decides.
+        // Only .began freezes motion; a hit test alone can never stop the spring.
+        catchGesture.delaysTouchesBegan = true
         catchGesture.delaysTouchesEnded = false
         catchGesture.delegate = self
         catchGesture.addTarget(self, action: #selector(handleCatch(_:)))
