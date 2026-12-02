@@ -5,7 +5,6 @@
 //  Created by Lakr Aream on 2022/10/31.
 //
 
-import GlyphixTextFx
 import SnapKit
 import UIKit
 
