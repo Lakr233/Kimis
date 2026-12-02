@@ -6,7 +6,6 @@
 //
 
 import Combine
-import QuartzCore
 import SnapKit
 import Source
 import UIKit
@@ -340,12 +339,10 @@ class TimelineController: ViewController {
             page.table.scrollView.panGestureRecognizer.require(toFail: backGesture)
         }
         pages[endpoint] = page
-        pager.addSubview(page)
+        pager.addPage(page)
         page.table.setRowImagesAllowed(showsRowImages)
         if let index = visualEndpoints.firstIndex(of: endpoint) {
             layoutPage(page, at: index, size: pager.bounds.size, insets: pageInsets)
-            if index == 0 { pager.firstPage = page }
-            if index == pager.pageCount - 1 { pager.lastPage = page }
         }
         page.table.setPagerUpdatesDeferred(pagingInProgress)
         page.table.setHorizontalPagerDragActive(drag != nil)
@@ -364,9 +361,7 @@ class TimelineController: ViewController {
         laidOutSize = size
         laidOutDirection = view.effectiveUserInterfaceLayoutDirection
         laidOutInsets = insets
-        pager.pageCount = order.count
-        pager.firstPage = order.first.flatMap { pages[$0] }
-        pager.lastPage = order.last.flatMap { pages[$0] }
+        pager.layoutTrack(pageCount: order.count)
         for (endpoint, page) in pages {
             guard let index = order.firstIndex(of: endpoint) else {
                 page.isHidden = true
@@ -491,7 +486,7 @@ class TimelineController: ViewController {
             endPagerDrag()
             settlePager(
                 at: min(drag.range.upperBound, max(drag.range.lowerBound, destination)),
-                releaseVelocity: pager.dragVelocity(velocity, at: rawOffset)
+                releaseVelocity: pager.dragVelocity(velocity, at: rawOffset, in: drag.range)
             )
         case .cancelled, .failed:
             guard drag != nil else { return }
@@ -643,66 +638,53 @@ private final class FeedPage: UIView {
     }
 }
 
-/// Owns horizontal movement instead of relying on UIScrollView's paging
-/// deceleration. The model offset is the displayed offset on every frame,
-/// so hit testing and a new drag both use the exact position being grabbed.
+/// Keeps the feed frames fixed on a translating track inside a stationary viewport.
 private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
     private struct Settlement {
         let index: Int
         let completion: () -> Void
     }
 
-    @MainActor
-    private final class FrameTarget: NSObject {
-        weak var pager: TimelinePager?
-
-        @objc func tick(_ link: CADisplayLink) { pager?.advanceSettlement(to: link.targetTimestamp) }
+    private struct Motion {
+        let animator: UIViewPropertyAnimator
+        let startX: CGFloat
     }
 
+    private let track = UIView()
     private var settlement: Settlement?
-    private var displayLink: CADisplayLink?
-    private let frameTarget = FrameTarget()
-    private var settlementStartDistance: CGFloat = 0
-    private var settlementDirection: CGFloat = 0
-    private var settlementInitialSpeed: CGFloat = 0
-    private var settlementStartTime: CFTimeInterval = 0
-    private var settlementDuration: CFTimeInterval = 0
-    private var settlementDamping: CGFloat { 7.5 / CGFloat(settlementDuration) }
+    private var motion: Motion?
     private let catchGesture = UILongPressGestureRecognizer()
     let panGestureRecognizer = UIPanGestureRecognizer()
-    var pageCount = 0
-    weak var firstPage: UIView?
-    weak var lastPage: UIView?
-    private weak var stretchedPage: UIView?
+    private var pageCount = 0
 
     private var lastOffsetX: CGFloat { CGFloat(max(0, pageCount - 1)) * bounds.width }
-    private var edgeLimit: CGFloat { min(72, bounds.width * 0.16) }
-    private let edgeGain: CGFloat = 0.55
-    private var allowsEdgeStretch: Bool { !UIAccessibility.isReduceMotionEnabled && edgeLimit > 0 }
+    private var edgeLimit: CGFloat { min(16, bounds.width * 0.04) }
+    private let edgeGain: CGFloat = 0.35
+    private var allowsEdgeResistance: Bool { !UIAccessibility.isReduceMotionEnabled && edgeLimit > 0 }
     var clampedOffsetX: CGFloat { min(lastOffsetX, max(0, offsetX)) }
 
     var offsetX: CGFloat {
-        get { bounds.origin.x }
+        get { -track.transform.tx }
         set {
-            let edge = newValue - min(lastOffsetX, max(0, newValue))
-            guard offsetX != newValue || stretchedPage != nil else { return }
-            let page = bounds.width > 0 ? (edge < 0 ? firstPage : (edge > 0 ? lastPage : nil)) : nil
+            guard newValue != offsetX else { return }
             UIView.performWithoutAnimation {
-                if stretchedPage !== page { stretchedPage?.transform = .identity }
-                // Stretch only the outer page around its inner edge. Its content
-                // fills the pulled viewport instead of exposing an empty strip.
-                page?.transform = CGAffineTransform(a: 1 + abs(edge) / bounds.width, b: 0, c: 0, d: 1, tx: edge / 2, ty: 0)
-                stretchedPage = page
-                bounds.origin.x = page == nil ? newValue - edge : newValue
+                track.transform = CGAffineTransform(translationX: -newValue, y: 0)
             }
         }
     }
 
+    private var displayedOffsetX: CGFloat {
+        guard let motion else { return offsetX }
+        // The model already holds the destination. Before there is a presentation
+        // layer, the last known displayed position is the animation's start.
+        return track.layer.presentation().map { -$0.affineTransform().tx } ?? motion.startX
+    }
+
     var unresistedOffsetX: CGFloat {
         let edge = offsetX - clampedOffsetX
-        guard edge != 0, edgeLimit > abs(edge) else { return offsetX }
-        // Undo resistance when grabbing a returning edge so the next pan starts
-        // at the displayed offset, without applying the rubber band twice.
+        guard edge != 0, abs(edge) < edgeLimit else { return offsetX }
+        // Undo the rubber band at the sampled offset so catching an edge
+        // return and starting a new drag doesn't apply the resistance twice.
         return clampedOffsetX + edge / (edgeGain * (1 - abs(edge) / edgeLimit))
     }
 
@@ -710,16 +692,47 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
         let lower = CGFloat(range.lowerBound) * bounds.width
         let upper = CGFloat(range.upperBound) * bounds.width
         let bounded = min(upper, max(lower, rawOffset))
-        guard allowsEdgeStretch else { return bounded }
         let edge = rawOffset - bounded
-        guard (edge < 0 && range.lowerBound == 0) || (edge > 0 && range.upperBound == pageCount - 1) else { return bounded }
+        guard allowsEdgeResistance, (edge < 0 && bounded == 0) || (edge > 0 && bounded == lastOffsetX) else {
+            return bounded
+        }
+        // Reveal only a small amount of the normal Timeline canvas at a real
+        // outer edge. Internal page seams remain flush and frames never change.
         return bounded + edgeGain * edge / (1 + edgeGain * abs(edge) / edgeLimit)
     }
 
-    func dragVelocity(_ velocity: CGFloat, at rawOffset: CGFloat) -> CGFloat {
-        guard offsetX != clampedOffsetX, edgeLimit > 0 else { return velocity }
-        let resistance = 1 + edgeGain * abs(rawOffset - clampedOffsetX) / edgeLimit
-        return velocity * edgeGain / (resistance * resistance)
+    func dragVelocity(_ velocity: CGFloat, at rawOffset: CGFloat, in range: ClosedRange<Int>) -> CGFloat {
+        let lower = CGFloat(range.lowerBound) * bounds.width
+        let upper = CGFloat(range.upperBound) * bounds.width
+        let bounded = min(upper, max(lower, rawOffset))
+        let edge = offsetX - clampedOffsetX
+        if edge != 0, allowsEdgeResistance {
+            // The derivative of the rubber band gives the displayed velocity.
+            let remaining = 1 - abs(edge) / edgeLimit
+            return velocity * edgeGain * remaining * remaining
+        }
+        if rawOffset != bounded || (rawOffset == lower && velocity < 0) || (rawOffset == upper && velocity > 0) {
+            return 0
+        }
+        return velocity
+    }
+
+    func addPage(_ page: UIView) { track.addSubview(page) }
+
+    func layoutTrack(pageCount: Int) {
+        self.pageCount = pageCount
+        let size = CGSize(width: CGFloat(pageCount) * bounds.width, height: bounds.height)
+        track.bounds = CGRect(origin: .zero, size: size)
+        track.center = CGPoint(x: size.width / 2, y: size.height / 2)
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard motion != nil else { return super.hitTest(point, with: event) }
+        // The touch must reach the feed/gallery under the finger, not the one
+        // under the animator's model destination. The viewport itself is fixed.
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01, self.point(inside: point, with: event) else { return nil }
+        let trackPoint = CGPoint(x: point.x + displayedOffsetX, y: point.y)
+        return track.hitTest(trackPoint, with: event) ?? self
     }
 
     var isMoving: Bool {
@@ -733,7 +746,13 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
     init() {
         super.init(frame: .zero)
         clipsToBounds = true
-        frameTarget.pager = self
+        // Match the page canvas when a resisted outer-edge pull reveals it.
+        backgroundColor = .platformBackground
+        addSubview(track)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(reduceMotionChanged),
+            name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil
+        )
 
         panGestureRecognizer.maximumNumberOfTouches = 1
         panGestureRecognizer.delegate = self
@@ -753,8 +772,6 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    deinit { displayLink?.invalidate() }
-
     override func didMoveToWindow() {
         super.didMoveToWindow()
         onWindowChanged?(window != nil)
@@ -762,21 +779,19 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
 
     func settle(at index: Int, releaseVelocity: CGFloat, animated: Bool, completion: @escaping () -> Void) {
         stopSettlement()
-        let targetX = CGFloat(index) * bounds.width
-        guard animated, window != nil, abs(offsetX - targetX) > 0.5 else {
-            offsetX = targetX
-            completion()
-            return
-        }
         settlement = Settlement(index: index, completion: completion)
-        resumeSettlement(velocity: releaseVelocity)
+        if animated {
+            resumeSettlement(velocity: releaseVelocity)
+        } else {
+            finishSettlement()
+        }
     }
 
     @discardableResult
     func stopSettlement() -> Int? {
         let index = settlement?.index
         settlement = nil
-        pauseSettlement()
+        freezeMotion()
         return index
     }
 
@@ -789,64 +804,74 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
         catchGesture.isEnabled = true
     }
 
-    private func pauseSettlement() {
-        displayLink?.invalidate()
-        displayLink = nil
+    private func freezeMotion() {
+        guard let motion else { return }
+        let displayedX = displayedOffsetX
+        // Invalidate the animator before it can deliver a completion. Stop
+        // and replace the model destination together, without animating the catch.
+        self.motion = nil
+        UIView.performWithoutAnimation {
+            motion.animator.stopAnimation(true)
+            track.transform = CGAffineTransform(translationX: -displayedX, y: 0)
+        }
     }
 
     private func resumeSettlement(velocity: CGFloat = 0) {
-        guard let settlement, displayLink == nil else { return }
+        guard let settlement, motion == nil else { return }
         let width = bounds.width
-        let delta = CGFloat(settlement.index) * width - offsetX
-        settlementStartDistance = abs(delta)
-        settlementDirection = delta < 0 ? -1 : 1
-        let remaining = settlementStartDistance / max(1, width)
-        settlementStartTime = CACurrentMediaTime()
-        settlementDuration = min(0.34, max(0.13, Double(remaining) * 0.30))
+        let startX = offsetX
+        let targetX = CGFloat(settlement.index) * width
+        let delta = targetX - startX
+        guard !UIAccessibility.isReduceMotionEnabled, window != nil, width > 0, abs(delta) > 0.5 else {
+            finishSettlement()
+            return
+        }
 
-        let damping = settlementDamping
-        let towardTarget = velocity * settlementDirection
-        // Keep the release velocity when possible, but never cross the target.
-        // A pointer moving away at release can carry a little momentum before
-        // turning back, without making a new page or a blank edge appear.
-        let target = CGFloat(settlement.index) * width
-        let adjacent = min(lastOffsetX, max(0, target - settlementDirection * width))
-        let room = max(0, (offsetX - adjacent) * settlementDirection)
-        let returningFromEdge = (offsetX < 0 && settlement.index == 0)
-            || (offsetX > lastOffsetX && settlement.index == pageCount - 1)
-        let outwardRoom = returningFromEdge ? max(0, edgeLimit - settlementStartDistance) : min(room, width * 0.05)
-        settlementInitialSpeed = min(damping * settlementStartDistance, max(-outwardRoom * damping, towardTarget))
-        let link = CADisplayLink(target: frameTarget, selector: #selector(FrameTarget.tick(_:)))
-        displayLink = link
-        link.add(to: .main, forMode: .common)
+        let returningFromEdge = (startX < 0 && targetX == 0) || (startX > lastOffsetX && targetX == lastOffsetX)
+        let duration = returningFromEdge ? 0.22 : min(0.34, max(0.13, Double(abs(delta) / width) * 0.30))
+        // UIKit expects velocity relative to the signed change in the animated
+        // property. Offset and track translation both invert, so velocity/delta
+        // is positive toward the target and negative when moving away from it.
+        // Critical damping and conservative velocity caps keep the spring from
+        // reaching past the destination or retreating past the adjacent page.
+        let direction: CGFloat = delta < 0 ? -1 : 1
+        let adjacentX = min(lastOffsetX, max(0, targetX - direction * width))
+        let awayRoom = returningFromEdge
+            ? max(0, edgeLimit - abs(delta))
+            : min(width * 0.05, max(0, (startX - adjacentX) * direction))
+        let time = CGFloat(duration)
+        let relativeVelocity = min(1 / time, max(-awayRoom / (time * abs(delta)), velocity / delta))
+        let timing = UISpringTimingParameters(dampingRatio: 1, initialVelocity: CGVector(dx: relativeVelocity, dy: 0))
+        let animator = UIViewPropertyAnimator(duration: duration, timingParameters: timing)
+        animator.isUserInteractionEnabled = true
+        motion = Motion(animator: animator, startX: startX)
+        animator.addAnimations { [track] in
+            track.transform = CGAffineTransform(translationX: -targetX, y: 0)
+        }
+        animator.addCompletion { [weak self, weak animator] position in
+            guard let self, let animator, motion?.animator === animator, position == .end else { return }
+            motion = nil
+            finishSettlement()
+        }
+        animator.startAnimation()
     }
 
-    private func advanceSettlement(to timestamp: CFTimeInterval) {
+    private func finishSettlement() {
         guard let settlement else { return }
-        let progress = CGFloat(min(1, max(0, (timestamp - settlementStartTime) / settlementDuration)))
-        let targetX = CGFloat(settlement.index) * bounds.width
-        if progress == 1 || UIAccessibility.isReduceMotionEnabled {
-            offsetX = targetX
-            stopSettlement()
-            settlement.completion()
-        } else {
-            let elapsed = progress * CGFloat(settlementDuration)
-            let damping = settlementDamping
-            // Critically damped spring, seeded with actual displayed release
-            // velocity. Fade the tiny tail to zero at the old duration limit.
-            let distance = (settlementStartDistance + (damping * settlementStartDistance - settlementInitialSpeed) * elapsed)
-                * exp(-damping * elapsed)
-            let tail = min(1, (1 - progress) * 4)
-            let remaining = distance * tail * tail * (3 - 2 * tail)
-            offsetX = targetX - settlementDirection * remaining
-        }
+        stopSettlement()
+        offsetX = CGFloat(settlement.index) * bounds.width
+        settlement.completion()
+    }
+
+    @objc private func reduceMotionChanged() {
+        if UIAccessibility.isReduceMotionEnabled { finishSettlement() }
     }
 
     @objc private func handlePan(_ pan: UIPanGestureRecognizer) { onPan?(pan) }
 
     @objc private func handleCatch(_ gesture: UILongPressGestureRecognizer) {
         switch gesture.state {
-        case .began: pauseSettlement()
+        case .began: freezeMotion()
         case .ended, .cancelled: resumeSettlement()
         default: break
         }
@@ -854,7 +879,7 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard gestureRecognizer === catchGesture else { return true }
-        return displayLink != nil && isOutsideSystemEdges(touch.location(in: window))
+        return motion != nil && isOutsideSystemEdges(touch.location(in: window))
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -887,9 +912,10 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
         let translation = pan.translation(in: self)
         // Translation is shared by both recognizers and more stable than instantaneous velocity.
         guard abs(translation.x) > abs(translation.y) * 1.6 else { return false }
-        if !allowsEdgeStretch {
-            if translation.x > 0, offsetX <= 0.5 { return false }
-            if translation.x < 0, offsetX >= lastOffsetX - 0.5 { return false }
+        if !allowsEdgeResistance {
+            let displayedX = displayedOffsetX
+            if translation.x > 0, displayedX <= 0.5 { return false }
+            if translation.x < 0, displayedX >= lastOffsetX - 0.5 { return false }
         }
 
         // Start-boundary and descendant checks give system edge gestures and inline galleries priority.
