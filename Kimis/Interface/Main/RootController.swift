@@ -118,6 +118,13 @@ class RootController: ViewController {
         presentSetupControllersIfNeeded()
     }
 
+    #if targetEnvironment(macCatalyst)
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            macToolbar?.refreshAvailabilityAfterAppearance()
+        }
+    #endif
+
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var didHandleEvent = false
         for press in presses {
@@ -249,6 +256,9 @@ class RootController: ViewController {
             controller.prepareModalSheet()
         #endif
         present(controller, animated: true)
+        #if targetEnvironment(macCatalyst)
+            macToolbar?.refreshAvailabilityAfterAppearance()
+        #endif
         monitorOverViewController(target: controller) {
             self.presentSetupControllersIfNeeded()
         }

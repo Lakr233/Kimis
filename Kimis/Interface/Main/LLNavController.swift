@@ -290,7 +290,17 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     }
 
     func navigationController(_ navigation: UINavigationController, willShow destination: UIViewController, animated: Bool) {
-        #if !targetEnvironment(macCatalyst)
+        #if targetEnvironment(macCatalyst)
+            macNavigationTransitionInProgress = animated
+            macToolbar?.refreshAvailability()
+            // A cancelled interactive pop may not send didShow. Keep the committed page
+            // and unlock the toolbar when the cancellation animation has finished.
+            navigation.transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] context in
+                guard context.isCancelled, let self else { return }
+                macNavigationTransitionInProgress = false
+                macToolbar?.refreshAvailabilityAfterAppearance()
+            }
+        #else
             guard !defersEdgeToEdgeReturn else { return }
             if animated, animateEdgeToEdgeReturn(in: navigation, to: destination) { return }
             blurBackgroundColor.alpha = 1
@@ -301,6 +311,8 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
     func navigationController(_: UINavigationController, didShow destination: UIViewController, animated _: Bool) {
         #if targetEnvironment(macCatalyst)
+            macShownPage = destination
+            macNavigationTransitionInProgress = false
             macToolbar?.refresh()
         #else
             guard !defersEdgeToEdgeReturn else { return }
@@ -310,13 +322,21 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     }
 
     #if targetEnvironment(macCatalyst)
+        private var macShownPage: UIViewController?
+        private(set) var macNavigationTransitionInProgress = false
+
+        // Before the navigation delegate has displayed anything, only the root can be committed.
+        var macCommittedPage: UIViewController? { macShownPage ?? viewControllers.first }
+
         var macToolbar: MacWindowToolbar? {
-            ((parent as? LLSplitController)?.parent as? SideBarController)?.macToolbar
+            guard let sidebar = (parent as? LLSplitController)?.parent as? SideBarController,
+                  sidebar.activeNavigation === self else { return nil }
+            return sidebar.macToolbar
         }
 
         func macPageTitleDidChange(_ page: UIViewController) {
-            guard associatedNavigationController.topViewController === page else { return }
-            macToolbar?.refreshTitle()
+            guard macCommittedPage === page else { return }
+            macToolbar?.refresh()
         }
 
         override var keyCommands: [UIKeyCommand]? {
@@ -339,7 +359,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         }
 
         @objc private func macKeyboardBack() {
-            macToolbar?.goBack()
+            if !hasActiveTextInput(in: view) { macToolbar?.goBack() }
         }
     #endif
 
@@ -610,10 +630,17 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         for press in presses {
             guard let key = press.key else { continue }
             if key.keyCode == .keyboardEscape {
-                if associatedNavigationController.viewControllers.count > 1 {
-                    didHandleEvent = true
-                    associatedNavigationController.popViewController(animated: true)
-                }
+                #if targetEnvironment(macCatalyst)
+                    if let macToolbar, macToolbar.canGoBack, !hasActiveTextInput(in: view) {
+                        didHandleEvent = true
+                        macToolbar.goBack()
+                    }
+                #else
+                    if associatedNavigationController.viewControllers.count > 1 {
+                        didHandleEvent = true
+                        associatedNavigationController.popViewController(animated: true)
+                    }
+                #endif
             }
         }
         if didHandleEvent == false {
