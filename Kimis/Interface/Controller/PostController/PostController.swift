@@ -13,7 +13,7 @@ extension Notification.Name {
     static let postSent = Notification.Name("wiki.qaq.post.sent")
 }
 
-class PostController: UINavigationController, RouterDatable {
+class PostController: WindowModalNavigationController, RouterDatable {
     struct PostContext: Codable {
         let renote: NoteID?
         let reply: NoteID?

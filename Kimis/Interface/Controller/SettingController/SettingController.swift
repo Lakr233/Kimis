@@ -22,7 +22,7 @@ final class SettingController: ViewController {
         guard let presenter = anchor.viewIfLoaded?.window?.rootViewController,
               presenter.presentedViewController == nil
         else { return }
-        let navigation = UINavigationController(rootViewController: SettingController())
+        let navigation = WindowModalNavigationController(rootViewController: SettingController())
         navigation.modalPresentationStyle = .formSheet
         navigation.preferredContentSize = CGSize(width: 480, height: 480)
         presenter.present(navigation, animated: true)

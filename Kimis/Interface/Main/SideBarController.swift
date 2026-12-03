@@ -20,15 +20,27 @@ class SideBarController: ViewController, UINavigationControllerDelegate {
                 make.top.right.bottom.equalToSuperview()
                 make.left.equalTo(controlPanel.snp.right)
             }
-            // Sidebar tabs reuse their controllers, so refresh the profile title before the next frame.
-            if let split = newValue as? LLSplitController,
-               let nav = split.leftController as? LLNavController
-            {
-                nav.syncProfileTitleVisibilityOnEntry()
-            }
+            #if targetEnvironment(macCatalyst)
+                macToolbar?.refresh()
+            #else
+                // Sidebar tabs reuse their controllers, so refresh the profile title before the next frame.
+                if let split = newValue as? LLSplitController,
+                   let nav = split.leftController as? LLNavController
+                {
+                    nav.syncProfileTitleVisibilityOnEntry()
+                }
+            #endif
         }
         get { _contentController }
     }
+
+    #if targetEnvironment(macCatalyst)
+        var macToolbar: MacWindowToolbar? { (parent as? RootController)?.macToolbar }
+
+        var activeNavigation: LLNavController? {
+            (contentController as? LLSplitController)?.leftController as? LLNavController
+        }
+    #endif
 
     var activeSearch: SearchController? {
         let nav = (contentController as? LLSplitController)?.leftController as? LLNavController
@@ -132,7 +144,9 @@ private class SideBarControlPanelView: UIView {
         return view
     }()
 
-    let postButton = PostButton()
+    #if !targetEnvironment(macCatalyst)
+        let postButton = PostButton()
+    #endif
 
     init() {
         let favorites = PanelButton(
@@ -176,32 +190,27 @@ private class SideBarControlPanelView: UIView {
         }
         container.addSubview(stackView)
         #if targetEnvironment(macCatalyst)
-            let topSpacer = UIView(frame: .zero)
-            stackView.addArrangedSubview(topSpacer)
-            topSpacer.snp.makeConstraints { make in
-                make.height.equalTo(40)
-            }
             stackView.snp.makeConstraints { make in
-                make.top.equalToSuperview()
-                make.centerX.equalToSuperview()
+                make.top.equalTo(container.contentLayoutGuide).offset(8)
+                make.bottom.equalTo(container.contentLayoutGuide).inset(8)
+                make.centerX.equalTo(container.frameLayoutGuide)
+                make.width.equalTo(container.frameLayoutGuide)
             }
+            stackView.alignment = .center
         #else
             stackView.snp.makeConstraints { make in
                 make.center.equalToSuperview()
             }
         #endif
-        addSubview(postButton)
-        postButton.snp.makeConstraints { make in
-            make.centerX.equalTo(self)
-            make.height.equalTo(postButton.snp.width)
-            #if targetEnvironment(macCatalyst)
-                make.width.equalTo(self).inset(20)
-                make.bottom.equalTo(self).inset(20)
-            #else
+        #if !targetEnvironment(macCatalyst)
+            addSubview(postButton)
+            postButton.snp.makeConstraints { make in
+                make.centerX.equalTo(self)
+                make.height.equalTo(postButton.snp.width)
                 make.width.equalTo(self).inset(16)
                 make.bottom.equalTo(self).inset(16)
-            #endif
-        }
+            }
+        #endif
         for button in controlList {
             button.button.addTarget(self, action: #selector(buttonTouched(_:)), for: .touchUpInside)
             stackView.addArrangedSubview(button)

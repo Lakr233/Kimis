@@ -37,7 +37,9 @@ class BookmarkController: ViewController {
             make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
         }
 
-        tableView.contentInset = .init(top: -1, left: 0, bottom: 0, right: 0)
+        #if !targetEnvironment(macCatalyst)
+            tableView.contentInset = .init(top: -1, left: 0, bottom: 0, right: 0)
+        #endif
 
         tableView.$scrollLocation
             .throttle(for: .seconds(0.1), scheduler: DispatchQueue.global(), latest: true)
