@@ -1,0 +1,54 @@
+name: iOS App Store review preflight (read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Full SHA of the current release branch HEAD
+        required: true
+        type: string
+      marketing_version:
+        description: Exact iOS marketing version (not a build number)
+        required: true
+        type: string
+      cloud_run_id:
+        description: Exact successful Xcode Cloud run UUID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kimis-ios-store-review-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'Lakr233/Kimis' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'Lakr233/Kimis/.github/workflows/ios-app-review.yml@refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: app-store-ios-production
+    steps:
+      - name: Check out trusted workflow commit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: Lakr233/Kimis
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Install checksum-pinned upstream asc
+        run: bash Tools/install-ios-review-asc.sh
+      - name: Verify release HEAD and exact uploaded build and draft
+        env:
+          ASC_READ_ONLY: '1'
+          ASC_TELEMETRY_DISABLED: '1'
+          ASC_MAX_RETRIES: '0'
+          ASC_BEARER_TOKEN: ${{ secrets.ASC_READ_ONLY_BEARER_TOKEN }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          MARKETING_VERSION: ${{ inputs.marketing_version }}
+          CLOUD_RUN_ID: ${{ inputs.cloud_run_id }}
+        run: python3 -B Tools/ios-app-review.py
