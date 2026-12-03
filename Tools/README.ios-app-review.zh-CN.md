@@ -17,7 +17,8 @@ Release，也不处理 Mac 或 TestFlight；目前没有写入任务、送审参
    不包括 `Developer`。个人密钥使用 `sub: user`，没有 Issuer ID。
 3. 签发端应只列出预检使用的确切 `GET /v1/...`（以及 Apple 匹配的查询参数），期限不超过
    20 分钟。直接在该 GitHub 环境的 **Environment secrets** 页面临时添加
-   `ASC_READ_ONLY_BEARER_TOKEN`，仅填已签发的 JWT，及时审批预检并删除该临时 secret。
+   `ASC_READ_ONLY_BEARER_TOKEN`，仅填已签发的 JWT，及时审批预检并删除该临时 secret。不要在
+   仓库或组织等更广的范围创建同名 secret 或复制该 token。
    如果还没有能精确限定请求的签发方式，先不要配置。切勿把 JWT、私钥或内容复制到聊天、代码、
    议题、PR、日志或构建工件；如需告知进度，只说「只读环境已配置」。
 
@@ -25,16 +26,19 @@ Release，也不处理 Mac 或 TestFlight；目前没有写入任务、送审参
 [固定版本 asc 外部签发 token 文档](https://github.com/rorkai/App-Store-Connect-CLI/blob/7.12.0/website/src/content/docs/authentication.mdx#option-4-a-token-signed-elsewhere)。
 GitHub 运行器只检查 JWT 声明的格式、时限和 GET scope，不验证签名；Apple 负责验证签名和 scope。
 `ASC_READ_ONLY=1` 是 CLI 的额外保护，不是 Apple 授权。此仓库不签发 JWT；输入不同的构建或版本时，
-可能需要为相应的构建、版本和关系资源 ID 重新签发（查询条件也要匹配）。生产凭据未配置或验证。
+可能需要为相应的构建、版本和关系资源 ID 重新签发（查询条件也要匹配）。未配置生产凭据，
+也未使用真实 token 验证端到端兼容性。
 
 ## 运行预检
 
 在 **Actions → iOS App Store review preflight (read-only) → Run workflow** 选择 `main`，
 输入 `release_sha`（当前远端 `refs/heads/release` 的完整 40 位提交）、精确 `marketing_version`
-（不是构建号）和成功的 `cloud_run_id`。运行前后都会比对远端 release HEAD。SHA 变化时不生成
-成功摘要。工作流固定使用经过 SHA-256 校验的上游 `asc` 7.12.0 Linux AMD64 二进制，并复用
+（不是构建号）和成功的 `cloud_run_id`。手动运行的输入不应视为私密；仓库是公开的，
+不要在输入中放任何密钥或私密信息。运行前后都会比对远端 release HEAD。SHA 变化时不生成成功摘要。工作流固定使用经过 SHA-256 校验的上游 `asc` 7.12.0 Linux AMD64 二进制，并复用
 [本地预检](ios-release-preflight.md) 检查运行和上传来源、精确 iOS 构建和版本草稿、构建有效期以及现有
-关联。对于不在 release HEAD 上的历史取证，用本地预检；不要改用「最新」构建。
+关联。公开日志和摘要只显示通用结果，不显示观察到的版本或 Apple 资源 ID；如需详情，在私密环境
+运行本地预检。对于不在 release HEAD 上的历史取证同样用本地预检；不要改用「最新」构建。
+预检只反映当时状态；进行任何手动操作之前，请在 App Store Connect 重新核对版本、构建关联和待审项目。
 
 ## 为什么没有自动送审
 

@@ -34,8 +34,10 @@ blocked; exit `2` means invalid or missing inputs. Investigate a block rather th
 relaxing the filters or trying a newer build.
 
 This is a point-in-time check, not authorization to publish. It never attaches a
-build, creates or changes a version, submits, or releases anything. There is no
-workflow or schedule.
+build, creates or changes a version, submits, or releases anything. Recheck the
+version, build attachment, and review items in App Store Connect before any manual
+action. For the separate read-only GitHub dispatch, see the
+[workflow runbook](README.ios-app-review.zh-CN.md).
 
 ## Verification
 

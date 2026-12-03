@@ -1,6 +1,8 @@
 """Offline fixtures for trusted dispatch, branch drift, token claims, and output."""
 
 import base64
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
@@ -77,19 +79,31 @@ class DispatchTest(unittest.TestCase):
                 run({**self.env, **env})
         self.preflight.assert_not_called()
 
-    def test_summary_rejects_unsafe_evidence_and_does_not_expose_credentials(self):
+    def test_public_success_contains_only_static_pass(self):
         with tempfile.TemporaryDirectory() as directory:
             summary = Path(directory) / "summary.md"
-            with patch.dict(os.environ, {**self.env, "GITHUB_STEP_SUMMARY": str(summary)}):
-                for bad in ({**EVIDENCE, "build_id": "fake`\n::error::secret"}, {**EVIDENCE, "token": "secret"}):
-                    with self.assertRaisesRegex(Blocked, "evidence schema"):
-                        adapter["summarize"](bad)
-                    self.assertFalse(summary.exists())
-                adapter["summarize"](EVIDENCE)
-                text = summary.read_text()
-                self.assertIn("attached_build_id**: `unattached`", text)
-                self.assertIn("No submission was made", text)
-                self.assertNotIn(self.env["ASC_BEARER_TOKEN"], text)
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with patch.dict(os.environ, {**self.env, "GITHUB_STEP_SUMMARY": str(summary)}, clear=True), \
+                 redirect_stdout(stdout), redirect_stderr(stderr):
+                self.assertEqual(adapter["main"](), 0)
+            self.assertEqual(stdout.getvalue(), adapter["PASSED"] + "\n")
+            self.assertEqual(summary.read_text(), stdout.getvalue())
+            self.assertEqual(stderr.getvalue(), "")
+
+    def test_public_failure_never_prints_observed_values_or_exception_details(self):
+        errors = (Blocked("observed IOS 2.0.2 and sensitive resource ID"),
+                  ValueError("unexpected token " + self.env["ASC_BEARER_TOKEN"]))
+        for error in errors:
+            with self.subTest(error=type(error).__name__), tempfile.TemporaryDirectory() as directory:
+                summary = Path(directory) / "summary.md"
+                stdout, stderr = io.StringIO(), io.StringIO()
+                self.preflight.side_effect = error
+                with patch.dict(os.environ, {**self.env, "GITHUB_STEP_SUMMARY": str(summary)}, clear=True), \
+                     redirect_stdout(stdout), redirect_stderr(stderr):
+                    self.assertEqual(adapter["main"](), 1)
+                self.assertFalse(summary.exists())
+                self.assertEqual(stdout.getvalue(), "")
+                self.assertEqual(stderr.getvalue(), adapter["FAILED"] + "\n")
 
 
 if __name__ == "__main__":

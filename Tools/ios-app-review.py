@@ -17,6 +17,8 @@ REPO = "Lakr233/Kimis"
 MAIN = "refs/heads/main"
 RELEASE = "refs/heads/release"
 WORKFLOW = f"{REPO}/.github/workflows/ios-app-review.yml@{MAIN}"
+PASSED = "PASS: Read-only iOS App Store preflight passed."
+FAILED = "BLOCKED: Read-only iOS App Store preflight failed. Run Tools/ios-release-preflight.py privately for details."
 
 
 def check_release_head(commit):
@@ -86,29 +88,22 @@ def run(env):
     return evidence
 
 
-def summarize(evidence):
-    fields = ("app_id", "platform", "version", "commit", "run_id", "build_id", "version_id", "attached_build_id")
-    # Keep GitHub Markdown and workflow-command syntax out of all emitted evidence.
-    require(isinstance(evidence, dict) and set(evidence) == set(fields) and all(matches(r"[A-Za-z0-9][A-Za-z0-9._-]*", evidence[key])
-            or key == "attached_build_id" and evidence[key] is None for key in fields),
-            "unexpected preflight evidence schema")
+def summarize():
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as stream:
-            stream.write("## iOS App Store review preflight (read-only)\n\n")
-            stream.write("Verified release HEAD before and after the ASC checks. No submission was made.\n\n")
-            for key in fields:
-                stream.write(f"- **{key}**: `{evidence[key] if evidence[key] is not None else 'unattached'}`\n")
+            stream.write(PASSED + "\n")
 
 
 def main():
     try:
-        result = run(os.environ)
-        summarize(result)
-    except (Blocked, OSError) as exc:
-        print(f"BLOCKED: {exc}", file=sys.stderr)
+        run(os.environ)
+        summarize()
+    except Exception:
+        # Public Actions logs must not contain Apple evidence or exception data.
+        print(FAILED, file=sys.stderr)
         return 1
-    print(json.dumps(result, sort_keys=True))
+    print(PASSED)
     return 0
 
 
