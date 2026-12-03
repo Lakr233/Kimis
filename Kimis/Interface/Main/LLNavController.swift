@@ -41,17 +41,21 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
     init(rootViewController: UIViewController) {
         associatedNavigationController = .init(rootViewController: rootViewController)
-        if let boundaryView = associatedNavigationController.view.subviews[safe: 0] {
-            boundaryView.clipsToBounds = false
-        } else {
-            assertionFailure()
-        }
+        #if !targetEnvironment(macCatalyst)
+            if let boundaryView = associatedNavigationController.view.subviews[safe: 0] {
+                boundaryView.clipsToBounds = false
+            } else {
+                assertionFailure()
+            }
+        #endif
         super.init(nibName: nil, bundle: nil)
-        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            self?.updateAppearances()
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        #if !targetEnvironment(macCatalyst)
+            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+                self?.updateAppearances()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+        #endif
     }
 
     @available(*, unavailable)
@@ -129,8 +133,20 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
         addChildViewController(associatedNavigationController, toContainerView: view)
         associatedNavigationController.delegate = self
-        associatedNavigationController.navigationBar.isHidden = true
+        #if targetEnvironment(macCatalyst)
+            associatedNavigationController.navigationBar.preferredBehavioralStyle = .pad
+            associatedNavigationController.setNavigationBarHidden(true, animated: false)
+            associatedNavigationController.view.snp.makeConstraints { make in
+                make.top.equalTo(view.safeAreaLayoutGuide)
+                make.left.right.bottom.equalToSuperview()
+            }
+        #else
+            associatedNavigationController.navigationBar.isHidden = true
+            installLegacyHeader()
+        #endif
+    }
 
+    private func installLegacyHeader() {
         view.addSubview(blurBackgroundColor)
         view.addSubview(blurBackground)
         let scrollableRoot = viewControllers.first as? LLNavScrollableRoot
@@ -240,6 +256,12 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
+        #if !targetEnvironment(macCatalyst)
+            layoutLegacyHeader()
+        #endif
+    }
+
+    private func layoutLegacyHeader() {
         updateNavigationTop()
 
         switch traitCollection.userInterfaceStyle {
@@ -268,18 +290,58 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     }
 
     func navigationController(_ navigation: UINavigationController, willShow destination: UIViewController, animated: Bool) {
-        guard !defersEdgeToEdgeReturn else { return }
-        if animated, animateEdgeToEdgeReturn(in: navigation, to: destination) { return }
-        blurBackgroundColor.alpha = 1
-        updateHeaderGeometry(for: destination, animated: animated)
-        updateAppearances()
+        #if !targetEnvironment(macCatalyst)
+            guard !defersEdgeToEdgeReturn else { return }
+            if animated, animateEdgeToEdgeReturn(in: navigation, to: destination) { return }
+            blurBackgroundColor.alpha = 1
+            updateHeaderGeometry(for: destination, animated: animated)
+            updateAppearances()
+        #endif
     }
 
     func navigationController(_: UINavigationController, didShow destination: UIViewController, animated _: Bool) {
-        guard !defersEdgeToEdgeReturn else { return }
-        updateHeaderGeometry(for: destination, animated: false)
-        updateAppearances()
+        #if targetEnvironment(macCatalyst)
+            macToolbar?.refresh()
+        #else
+            guard !defersEdgeToEdgeReturn else { return }
+            updateHeaderGeometry(for: destination, animated: false)
+            updateAppearances()
+        #endif
     }
+
+    #if targetEnvironment(macCatalyst)
+        var macToolbar: MacWindowToolbar? {
+            ((parent as? LLSplitController)?.parent as? SideBarController)?.macToolbar
+        }
+
+        func macPageTitleDidChange(_ page: UIViewController) {
+            guard associatedNavigationController.topViewController === page else { return }
+            macToolbar?.refreshTitle()
+        }
+
+        override var keyCommands: [UIKeyCommand]? {
+            guard viewControllers.count > 1 else { return super.keyCommands }
+            let back = UIKeyCommand(input: "[", modifierFlags: .command, action: #selector(macKeyboardBack))
+            back.discoverabilityTitle = NSLocalizedString("Go Back", comment: "Accessibility label for navigating back")
+            return (super.keyCommands ?? []) + [back]
+        }
+
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            if action == #selector(macKeyboardBack) {
+                return macToolbar?.canGoBack == true && !hasActiveTextInput(in: view)
+            }
+            return super.canPerformAction(action, withSender: sender)
+        }
+
+        private func hasActiveTextInput(in view: UIView) -> Bool {
+            if view.isFirstResponder, view is any UITextInput { return true }
+            return view.subviews.contains(where: hasActiveTextInput(in:))
+        }
+
+        @objc private func macKeyboardBack() {
+            macToolbar?.goBack()
+        }
+    #endif
 
     private func animateEdgeToEdgeReturn(in navigation: UINavigationController, to destination: UIViewController) -> Bool {
         guard hasSideMountedSystemBars, !rootHeaderCollapsed, collapsesHeader(for: destination),
@@ -558,34 +620,4 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
             super.pressesBegan(presses, with: event)
         }
     }
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        #if targetEnvironment(macCatalyst)
-            if let loc = touches.first?.location(in: view),
-               dragableArea.frame.contains(loc)
-            {
-                performMacCatalystWindowDrag()
-            }
-        #endif
-
-        super.touchesBegan(touches, with: event)
-    }
 }
-
-#if targetEnvironment(macCatalyst)
-    private extension UIResponder {
-        func performMacCatalystWindowDrag() {
-            guard let nsApp = (
-                (NSClassFromString("NSApplication") as? NSObject.Type)?
-                    .value(forKey: "sharedApplication") as? NSObject,
-            ),
-                let currentEvent = nsApp.value(forKey: "currentEvent") as? NSObject,
-                let nsWindow = currentEvent.value(forKey: "window") as? NSObject
-            else { return }
-            nsWindow.perform(
-                NSSelectorFromString("performWindowDragWithEvent:"),
-                with: currentEvent,
-            )
-        }
-    }
-#endif

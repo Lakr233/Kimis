@@ -8,7 +8,11 @@
 import UIKit
 
 class LargeTimelineController: TimelineController, LLNavControllerAttachable {
-    override var extendsFeedToTopEdge: Bool { true }
+    #if targetEnvironment(macCatalyst)
+        override var keepsFeedTabsPinned: Bool { true }
+    #else
+        override var extendsFeedToTopEdge: Bool { true }
+    #endif
 
     func collapsesRootNavigationBar() -> Bool { true }
 }

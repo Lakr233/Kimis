@@ -23,15 +23,37 @@ class LargeNotificationController: NotificationController, LLNavControllerAttach
 
     let barView = UIView()
 
+    #if targetEnvironment(macCatalyst)
+        static var markAllReadTitle: String {
+            NSLocalizedString("Mark All as Read", comment: "Notification toolbar action")
+        }
+
+        @objc private func markFromToolbar() {
+            guard let wrapper = navigationController?.parent as? LLNavController,
+                  wrapper.macToolbar?.canUsePageActions == true else { return }
+            markNewestAsRead()
+        }
+    #endif
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        tableView.contentInset = .init(top: -1, left: 0, bottom: 0, right: 0)
-
+        #if !targetEnvironment(macCatalyst)
+            tableView.contentInset = .init(top: -1, left: 0, bottom: 0, right: 0)
+        #endif
         barView.addSubview(indicator)
         barView.addSubview(checker)
 
-        checker.addTarget(self, action: #selector(markNewestAsRead), for: .touchUpInside)
-        checker.tintColor = .accent
+        #if targetEnvironment(macCatalyst)
+            var configuration = UIButton.Configuration.bordered()
+            configuration.image = UIImage(systemName: "checkmark")
+            configuration.contentInsets = .zero
+            checker.configuration = configuration
+            checker.accessibilityLabel = Self.markAllReadTitle
+            checker.addTarget(self, action: #selector(markFromToolbar), for: .touchUpInside)
+        #else
+            checker.addTarget(self, action: #selector(markNewestAsRead), for: .touchUpInside)
+            checker.tintColor = .accent
+        #endif
 
         checker.snp.makeConstraints { make in
             make.centerY.equalToSuperview()

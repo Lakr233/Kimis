@@ -53,6 +53,10 @@ class RootController: ViewController {
             .store(in: &cancellable)
     }
 
+    #if targetEnvironment(macCatalyst)
+        weak var macToolbar: MacWindowToolbar?
+    #endif
+
     private var _controller: UIViewController?
 
     var controller: UIViewController? {
@@ -69,6 +73,9 @@ class RootController: ViewController {
             }
             controller?.view.setNeedsLayout()
             view.setNeedsLayout()
+            #if targetEnvironment(macCatalyst)
+                macToolbar?.refresh()
+            #endif
         }
         get { _controller }
     }
@@ -86,7 +93,16 @@ class RootController: ViewController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
-        controller?.view.frame = view.bounds
+        #if targetEnvironment(macCatalyst)
+            // Keep every page (including full-width banners) below the window chrome.
+            let top = view.safeAreaInsets.top
+            var contentFrame = view.bounds
+            contentFrame.origin.y += top
+            contentFrame.size.height = max(0, contentFrame.height - top)
+            controller?.view.frame = contentFrame
+        #else
+            controller?.view.frame = view.bounds
+        #endif
     }
 
     override func viewDidLayoutSubviews() {
@@ -107,7 +123,11 @@ class RootController: ViewController {
         for press in presses {
             guard let key = press.key else { continue }
             if key.keyCode == .keyboardN, key.modifierFlags.contains(.command) {
-                ControllerRouting.pushing(tag: .post, referencer: view)
+                #if targetEnvironment(macCatalyst)
+                    macToolbar?.compose()
+                #else
+                    ControllerRouting.pushing(tag: .post, referencer: view)
+                #endif
                 didHandleEvent = true
             }
         }
@@ -159,6 +179,9 @@ class RootController: ViewController {
 
     func loadController() {
         if Account.shared.source == nil {
+            #if targetEnvironment(macCatalyst)
+                guard !(controller is LoadingController) else { return }
+            #endif
             controller = LoadingController()
             return
         }

@@ -132,7 +132,12 @@ class UserViewController: ViewController, RouterDatable {
             make.edges.equalToSuperview()
         }
 
-        tableView.clipsToBounds = false
+        #if targetEnvironment(macCatalyst)
+            // The banner extends above the header for rubber-banding, not above the window viewport.
+            tableView.clipsToBounds = true
+        #else
+            tableView.clipsToBounds = false
+        #endif
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
             make.top.bottom.equalToSuperview()
