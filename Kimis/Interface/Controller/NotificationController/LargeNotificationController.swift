@@ -27,45 +27,29 @@ class LargeNotificationController: NotificationController, LLNavControllerAttach
         static var markAllReadTitle: String {
             NSLocalizedString("Mark All as Read", comment: "Notification toolbar action")
         }
-
-        @objc private func markFromToolbar() {
-            guard let wrapper = navigationController?.parent as? LLNavController,
-                  wrapper.macToolbar?.canUsePageActions == true else { return }
-            markNewestAsRead()
-        }
     #endif
 
     override func viewDidLoad() {
         super.viewDidLoad()
         #if !targetEnvironment(macCatalyst)
             tableView.contentInset = .init(top: -1, left: 0, bottom: 0, right: 0)
-        #endif
-        barView.addSubview(indicator)
-        barView.addSubview(checker)
-
-        #if targetEnvironment(macCatalyst)
-            var configuration = UIButton.Configuration.bordered()
-            configuration.image = UIImage(systemName: "checkmark")
-            configuration.contentInsets = .zero
-            checker.configuration = configuration
-            checker.accessibilityLabel = Self.markAllReadTitle
-            checker.addTarget(self, action: #selector(markFromToolbar), for: .touchUpInside)
-        #else
+            barView.addSubview(indicator)
+            barView.addSubview(checker)
             checker.addTarget(self, action: #selector(markNewestAsRead), for: .touchUpInside)
             checker.tintColor = .accent
+
+            checker.snp.makeConstraints { make in
+                make.centerY.equalToSuperview()
+                make.right.equalToSuperview()
+                make.width.equalTo(30)
+                make.height.equalTo(30)
+            }
+
+            indicator.snp.makeConstraints { make in
+                make.right.equalTo(checker.snp.left).offset(-10)
+                make.centerY.equalToSuperview()
+            }
         #endif
-
-        checker.snp.makeConstraints { make in
-            make.centerY.equalToSuperview()
-            make.right.equalToSuperview()
-            make.width.equalTo(30)
-            make.height.equalTo(30)
-        }
-
-        indicator.snp.makeConstraints { make in
-            make.right.equalTo(checker.snp.left).offset(-10)
-            make.centerY.equalToSuperview()
-        }
 
         source?.notifications.$updating
             .removeDuplicates()

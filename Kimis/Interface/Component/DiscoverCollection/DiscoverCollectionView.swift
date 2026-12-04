@@ -23,8 +23,11 @@ final class DiscoverCollectionView: UICollectionView {
     }
 
     /// Shared sizing for Discover destinations and the inline Search sections.
-    static func gridSection(in environment: NSCollectionLayoutEnvironment, bottomInset: CGFloat = 0) -> NSCollectionLayoutSection {
-        let sideInset: CGFloat = 16
+    static func gridSection(
+        in environment: NSCollectionLayoutEnvironment,
+        bottomInset: CGFloat = 0,
+        sideInset: CGFloat = 16,
+    ) -> NSCollectionLayoutSection {
         let spacing: CGFloat = 12
         let minimumTileWidth: CGFloat = 220
         let width = environment.container.effectiveContentSize.width

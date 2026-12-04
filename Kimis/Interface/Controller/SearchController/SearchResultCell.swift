@@ -30,11 +30,19 @@ final class SearchResultCell: UITableViewCell {
         separator.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(row)
         contentView.addSubview(separator)
+        #if targetEnvironment(macCatalyst)
+            let column = SearchReadingColumn.addGuide(to: contentView)
+            let leading = row.leadingAnchor.constraint(equalTo: column.leadingAnchor)
+            let trailing = row.trailingAnchor.constraint(equalTo: column.trailingAnchor)
+        #else
+            let leading = row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16)
+            let trailing = row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16)
+        #endif
         NSLayoutConstraint.activate([
             avatar.widthAnchor.constraint(equalToConstant: 32),
             avatar.heightAnchor.constraint(equalToConstant: 32),
-            row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            leading,
+            trailing,
             row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
             row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -10),
             separator.leadingAnchor.constraint(equalTo: labels.leadingAnchor),

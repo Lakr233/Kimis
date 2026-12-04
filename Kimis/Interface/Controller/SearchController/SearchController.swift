@@ -113,7 +113,22 @@ class SearchController: ViewController {
         scopeBar.accessibilityLabel = NSLocalizedString("Search scope", comment: "Accessibility label for the search filter control")
         scopeBar.accessibilityIdentifier = "search.scope"
         scopeBar.isHidden = true
-        for control in [searchBar, scopeBar] { controls.addArrangedSubview(control) }
+        #if targetEnvironment(macCatalyst)
+            // Include the native search field's inner padding outside the reading column.
+            let searchBarContainer = UIView()
+            searchBar.translatesAutoresizingMaskIntoConstraints = false
+            searchBarContainer.addSubview(searchBar)
+            NSLayoutConstraint.activate([
+                searchBar.leadingAnchor.constraint(equalTo: searchBarContainer.leadingAnchor, constant: -8),
+                searchBar.trailingAnchor.constraint(equalTo: searchBarContainer.trailingAnchor, constant: 8),
+                searchBar.topAnchor.constraint(equalTo: searchBarContainer.topAnchor),
+                searchBar.bottomAnchor.constraint(equalTo: searchBarContainer.bottomAnchor),
+            ])
+            controls.addArrangedSubview(searchBarContainer)
+        #else
+            controls.addArrangedSubview(searchBar)
+        #endif
+        controls.addArrangedSubview(scopeBar)
         controls.axis = .vertical
         controls.spacing = 4
         controls.isLayoutMarginsRelativeArrangement = true
@@ -151,11 +166,19 @@ class SearchController: ViewController {
         resultsControlsHeight = browseView.heightAnchor.constraint(equalToConstant: 56)
         // In very short windows, fit the controls viewport above the keyboard even if it's clipped.
         resultsControlsHeight.priority = .init(999)
+        #if targetEnvironment(macCatalyst)
+            // Constrain row content, not the scrolling surface, so the gutters scroll too.
+            let resultsGuide = view.safeAreaLayoutGuide
+            tableView.insetsContentViewsToSafeArea = false
+            tableView.addGestureRecognizer(SearchGutterTap(target: nil, action: nil))
+        #else
+            let resultsGuide = view.readableContentGuide
+        #endif
         NSLayoutConstraint.activate([
             searchBar.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             browseBottom,
-            tableView.leadingAnchor.constraint(equalTo: view.readableContentGuide.leadingAnchor),
-            tableView.trailingAnchor.constraint(equalTo: view.readableContentGuide.trailingAnchor),
+            tableView.leadingAnchor.constraint(equalTo: resultsGuide.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: resultsGuide.trailingAnchor),
             tableView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
             browseView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             browseView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
@@ -219,7 +242,11 @@ class SearchController: ViewController {
     }
 
     private func updateControlsHeight() {
-        let width = view.readableContentGuide.layoutFrame.width - 16
+        #if targetEnvironment(macCatalyst)
+            let width = SearchReadingColumn.width(in: view.safeAreaLayoutGuide.layoutFrame.width)
+        #else
+            let width = view.readableContentGuide.layoutFrame.width - 16
+        #endif
         guard width > 0 else { return }
         // Use one height for both the collection item and the clipped results-mode viewport.
         let height = ceil(controls.systemLayoutSizeFitting(
@@ -625,11 +652,19 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
         label.accessibilityTraits.insert(.header)
         label.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(label)
+        #if targetEnvironment(macCatalyst)
+            let column = SearchReadingColumn.addGuide(to: container)
+            let leading = label.leadingAnchor.constraint(equalTo: column.leadingAnchor)
+            let trailing = label.trailingAnchor.constraint(equalTo: column.trailingAnchor)
+        #else
+            let leading = label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16)
+            let trailing = label.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16)
+        #endif
         NSLayoutConstraint.activate([
             label.topAnchor.constraint(equalTo: container.topAnchor, constant: 6),
             label.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
-            label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
-            label.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
+            leading,
+            trailing,
         ])
         return container
     }
@@ -647,11 +682,7 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
         case let .action(title, _):
             return actionCell(title)
         case let .message(message):
-            let cell = actionCell(message)
-            cell.selectionStyle = .none
-            cell.accessibilityTraits = .staticText
-            cell.textLabel?.textColor = .secondaryLabel
-            return cell
+            return actionCell(message, isMessage: true)
         case .loading:
             let cell = UITableViewCell()
             cell.selectionStyle = .none
@@ -659,20 +690,48 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
             cell.accessibilityLabel = NSLocalizedString("Searching", comment: "Accessibility label for the search loading state")
             let spinner = UIActivityIndicatorView(style: .medium)
             spinner.startAnimating()
-            cell.accessoryView = spinner
+            #if targetEnvironment(macCatalyst)
+                let column = SearchReadingColumn.addGuide(to: cell.contentView)
+                spinner.translatesAutoresizingMaskIntoConstraints = false
+                cell.contentView.addSubview(spinner)
+                NSLayoutConstraint.activate([
+                    spinner.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+                    spinner.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
+                ])
+            #else
+                cell.accessoryView = spinner
+            #endif
             return cell
         }
     }
 
-    private func actionCell(_ title: String) -> UITableViewCell {
+    private func actionCell(_ title: String, isMessage: Bool = false) -> UITableViewCell {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         cell.backgroundColor = .systemBackground
-        cell.textLabel?.text = title
-        cell.textLabel?.numberOfLines = 0
-        cell.textLabel?.font = .preferredFont(forTextStyle: .body)
-        cell.textLabel?.adjustsFontForContentSizeCategory = true
-        cell.textLabel?.textColor = .accent
-        cell.accessibilityTraits = .button
+        #if targetEnvironment(macCatalyst)
+            let columnLabel = UILabel()
+            let column = SearchReadingColumn.addGuide(to: cell.contentView)
+            columnLabel.translatesAutoresizingMaskIntoConstraints = false
+            cell.contentView.addSubview(columnLabel)
+            NSLayoutConstraint.activate([
+                columnLabel.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+                columnLabel.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+                columnLabel.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 10),
+                columnLabel.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -10),
+            ])
+            cell.isAccessibilityElement = true
+            cell.accessibilityLabel = title
+            let label: UILabel? = columnLabel
+        #else
+            let label = cell.textLabel
+        #endif
+        label?.text = title
+        label?.numberOfLines = 0
+        label?.font = .preferredFont(forTextStyle: .body)
+        label?.adjustsFontForContentSizeCategory = true
+        label?.textColor = isMessage ? .secondaryLabel : .accent
+        cell.accessibilityTraits = isMessage ? .staticText : .button
+        if isMessage { cell.selectionStyle = .none }
         return cell
     }
 
@@ -698,3 +757,48 @@ private final class SearchSurface: UIView, KeepsKeyboardOnTap {
         windowChanged?(window != nil)
     }
 }
+
+#if targetEnvironment(macCatalyst)
+    /// Consume pointer taps outside row content without shrinking the scroll surface or
+    /// intercepting keyboard and accessibility selection.
+    private final class SearchGutterTap: UITapGestureRecognizer, UIGestureRecognizerDelegate {
+        override init(target: Any?, action: Selector?) {
+            super.init(target: target, action: action)
+            delegate = self
+        }
+
+        func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let view else { return false }
+            let inset = SearchReadingColumn.horizontalInset(in: view.bounds.width)
+            let x = touch.location(in: view).x
+            return x < view.bounds.minX + inset || x >= view.bounds.maxX - inset
+        }
+    }
+
+    @MainActor
+    enum SearchReadingColumn {
+        private static let maximumWidth: CGFloat = 640
+        private static let minimumSideInset: CGFloat = 16
+
+        static func width(in availableWidth: CGFloat) -> CGFloat {
+            min(maximumWidth, max(0, availableWidth - 2 * minimumSideInset))
+        }
+
+        static func horizontalInset(in availableWidth: CGFloat) -> CGFloat {
+            (availableWidth - width(in: availableWidth)) / 2
+        }
+
+        static func addGuide(to view: UIView) -> UILayoutGuide {
+            let guide = UILayoutGuide()
+            view.addLayoutGuide(guide)
+            let fillWidth = guide.widthAnchor.constraint(equalTo: view.widthAnchor, constant: -2 * minimumSideInset)
+            fillWidth.priority = .init(999)
+            NSLayoutConstraint.activate([
+                guide.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                guide.widthAnchor.constraint(lessThanOrEqualToConstant: maximumWidth),
+                fillWidth,
+            ])
+            return guide
+        }
+    }
+#endif
