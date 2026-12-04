@@ -89,13 +89,22 @@ final class SearchDiscoverLanding: NSObject {
         let layout = UICollectionViewCompositionalLayout { [weak self] index, environment in
             // The controls and both browse sections always exist, in this order.
             guard let self, let sectionID = Section(rawValue: index) else { return nil }
+            #if targetEnvironment(macCatalyst)
+                let sideInset = SearchReadingColumn.horizontalInset(in: environment.container.effectiveContentSize.width)
+            #else
+                let sideInset: CGFloat = 16
+            #endif
             if sectionID == .controls {
                 let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(self.controlsHeight))
                 let item = NSCollectionLayoutItem(layoutSize: size)
-                return NSCollectionLayoutSection(group: .vertical(layoutSize: size, subitems: [item]))
+                let section = NSCollectionLayoutSection(group: .vertical(layoutSize: size, subitems: [item]))
+                #if targetEnvironment(macCatalyst)
+                    section.contentInsets = .init(top: 0, leading: sideInset, bottom: 0, trailing: sideInset)
+                #endif
+                return section
             }
             // Keep 16 pt of scrollable space after the last row, in addition to bar insets.
-            let section = DiscoverCollectionView.gridSection(in: environment, bottomInset: 16)
+            let section = DiscoverCollectionView.gridSection(in: environment, bottomInset: 16, sideInset: sideInset)
             section.boundarySupplementaryItems = [NSCollectionLayoutBoundarySupplementaryItem(
                 layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(30)),
                 elementKind: UICollectionView.elementKindSectionHeader,
@@ -247,11 +256,18 @@ private extension SearchDiscoverLanding {
             guard controls.superview !== contentView else { return }
             controls.translatesAutoresizingMaskIntoConstraints = false
             contentView.addSubview(controls)
+            #if targetEnvironment(macCatalyst)
+                let leading = controls.leadingAnchor.constraint(equalTo: contentView.leadingAnchor)
+                let trailing = controls.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
+            #else
+                let leading = controls.leadingAnchor.constraint(equalTo: contentView.readableContentGuide.leadingAnchor, constant: 8)
+                let trailing = controls.trailingAnchor.constraint(equalTo: contentView.readableContentGuide.trailingAnchor, constant: -8)
+            #endif
             NSLayoutConstraint.activate([
                 controls.topAnchor.constraint(equalTo: contentView.topAnchor),
                 controls.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-                controls.leadingAnchor.constraint(equalTo: contentView.readableContentGuide.leadingAnchor, constant: 8),
-                controls.trailingAnchor.constraint(equalTo: contentView.readableContentGuide.trailingAnchor, constant: -8),
+                leading,
+                trailing,
             ])
         }
     }
