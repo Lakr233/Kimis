@@ -53,10 +53,6 @@ class RootController: ViewController {
             .store(in: &cancellable)
     }
 
-    #if targetEnvironment(macCatalyst)
-        weak var macToolbar: MacWindowToolbar?
-    #endif
-
     private var _controller: UIViewController?
 
     var controller: UIViewController? {
@@ -73,9 +69,6 @@ class RootController: ViewController {
             }
             controller?.view.setNeedsLayout()
             view.setNeedsLayout()
-            #if targetEnvironment(macCatalyst)
-                macToolbar?.refresh()
-            #endif
         }
         get { _controller }
     }
@@ -93,16 +86,7 @@ class RootController: ViewController {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
-        #if targetEnvironment(macCatalyst)
-            // Keep every page (including full-width banners) below the window chrome.
-            let top = view.safeAreaInsets.top
-            var contentFrame = view.bounds
-            contentFrame.origin.y += top
-            contentFrame.size.height = max(0, contentFrame.height - top)
-            controller?.view.frame = contentFrame
-        #else
-            controller?.view.frame = view.bounds
-        #endif
+        controller?.view.frame = view.bounds
     }
 
     override func viewDidLayoutSubviews() {
@@ -118,23 +102,12 @@ class RootController: ViewController {
         presentSetupControllersIfNeeded()
     }
 
-    #if targetEnvironment(macCatalyst)
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            macToolbar?.refreshAvailabilityAfterAppearance()
-        }
-    #endif
-
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var didHandleEvent = false
         for press in presses {
             guard let key = press.key else { continue }
             if key.keyCode == .keyboardN, key.modifierFlags.contains(.command) {
-                #if targetEnvironment(macCatalyst)
-                    macToolbar?.compose()
-                #else
-                    ControllerRouting.pushing(tag: .post, referencer: view)
-                #endif
+                ControllerRouting.pushing(tag: .post, referencer: view)
                 didHandleEvent = true
             }
         }
@@ -186,9 +159,6 @@ class RootController: ViewController {
 
     func loadController() {
         if Account.shared.source == nil {
-            #if targetEnvironment(macCatalyst)
-                guard !(controller is LoadingController) else { return }
-            #endif
             controller = LoadingController()
             return
         }
@@ -256,9 +226,6 @@ class RootController: ViewController {
             controller.prepareModalSheet()
         #endif
         present(controller, animated: true)
-        #if targetEnvironment(macCatalyst)
-            macToolbar?.refreshAvailabilityAfterAppearance()
-        #endif
         monitorOverViewController(target: controller) {
             self.presentSetupControllersIfNeeded()
         }
