@@ -146,6 +146,66 @@
           }
         }
       }
+    },
+    "NSPhotoLibraryAddUsageDescription" : {
+      "comment" : "iOS/macOS permission prompt for saving images to the photo library",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimis speichert Bilder in deiner Fotomediathek, wenn du „Bild sichern“ auswählst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimis saves images to your photo library when you choose Save Image."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimis guarda imágenes en tu fototeca cuando seleccionas Guardar imagen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimis enregistre des images dans votre photothèque lorsque vous choisissez Enregistrer l’image."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「画像を保存」を選択したときに、Kimisは写真をフォトライブラリに保存します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미지 저장을 선택하면 Kimis가 사진 보관함에 이미지를 저장합니다."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimis lưu hình ảnh vào thư viện ảnh của bạn khi bạn chọn Lưu hình ảnh."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当你选择保存图片时，Kimis 会将图片保存到你的照片图库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當你選擇儲存圖片時，Kimis 會將圖片儲存至你的照片圖庫。"
+          }
+        }
+      }
     }
   },
   "version" : "1.3"

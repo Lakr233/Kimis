@@ -12,20 +12,20 @@ Kimis is a client for [Misskey](https://github.com/misskey-dev/misskey) built wi
 
 ## 🌟 Key Features
 
-- [x] **any instance running Misskey 13 +**
-- [x] supports iOS/iPadOS 14.0+, macOS 11.0+
-- [x] supports iPhone/iPad/Mac with platform optimization
-- [x] better algorithm for timeline
-- [x] high performance tableview smooth scrolling
-- [x] mute will also filter username
-- [x] smooth experience editing post
-- [x] clear and simple UI
-- [x] supports dark mode
-- [ ] supports multiple accounts
-- [ ] ~~chat support~~ (was removed from Misskey)
-- [x] i18n (currently supported languages: English, Simplified Chinese, Traditional Chinese, Japanese, Korean, German, French, Spanish, Vietnamese)
-
-Previously, Kimis supports all instance from Misskey 12+, but due to the change of emoji API, Kimis now only supports Misskey 13+. You can still login to Misskey 12+ instance, but you will not be able to see emoji.
+- [x] **Any instance running Misskey 13+**
+- [x] Supports iOS/iPadOS 16.0+ and macOS 13.0+ (Mac Catalyst)
+- [x] Supports iPhone, iPad, and Mac with platform-optimized layouts and toolbars
+- [x] Horizontal timeline paging across Home, Local, Social, and Global timelines
+- [x] High-performance UIKit smooth scrolling and timeline rendering
+- [x] Search and Discover for notes, users, hashtags, and trending content
+- [x] Favorites (bookmarks), notifications, and post-scoped photo gallery with save/share
+- [x] Mute filtering including usernames
+- [x] Smooth note composer with attachments, polls, and visibility controls
+- [x] Dedicated Settings for account, server metadata, cache management, and licenses
+- [x] Clear, simple UI with Dark Mode support
+- [x] Multi-language localization (English, Simplified Chinese, Traditional Chinese, Japanese, Korean, German, French, Spanish, Vietnamese)
+- [ ] Supports multiple accounts
+- [ ] ~~Chat support~~ (removed from Misskey)
 
 ## 🤪 Badge
 
@@ -56,4 +56,4 @@ Made with ❤️ by [@Lakr233](https://twitter.com/@Lakr233) and his friends [@u
 
 ---
 
-Copyright © 2023 Lakr Aream & Kimis Team. All Rights Reserved.
+Copyright © 2023–2026 Lakr Aream & Kimis Team. All Rights Reserved.
