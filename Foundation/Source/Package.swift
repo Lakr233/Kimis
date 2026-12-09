@@ -8,9 +8,9 @@ let allAvailable: Range<Version> = Version(0, 0, 0) ..< Version(999, 999, 999)
 let package = Package(
     name: "Source",
     platforms: [
-        .iOS(.v14),
-        .macCatalyst(.v14),
-        .macOS(.v10_15),
+        .iOS(.v16),
+        .macCatalyst(.v16),
+        .macOS(.v13),
     ],
     products: [.library(name: "Source", targets: ["Source"])],
     dependencies: [
