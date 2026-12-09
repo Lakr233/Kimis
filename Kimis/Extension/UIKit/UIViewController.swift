@@ -47,7 +47,8 @@ extension UIViewController {
         while let hit = target {
             if hit is KeepsKeyboardOnTap || hit is UISearchBar { return }
             if hit is UINavigationBar {
-                let top = (self as? UINavigationController)?.topViewController
+                let top = (hit.parentViewController as? UINavigationController)?.topViewController
+                    ?? (self as? UINavigationController)?.topViewController
                     ?? (self as? LLNavController)?.associatedNavigationController.topViewController
                 if top?.navigationItem.searchController != nil {
                     return

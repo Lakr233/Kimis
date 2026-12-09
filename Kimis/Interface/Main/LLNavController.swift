@@ -36,7 +36,7 @@ protocol LLNavScrollableRoot: AnyObject {
     var rootHeaderScrollView: UIScrollView { get }
 }
 
-class LLNavController: ViewController, UINavigationControllerDelegate {
+class LLNavController: ViewController, UINavigationControllerDelegate, UIGestureRecognizerDelegate {
     let associatedNavigationController: UINavigationController
 
     var timer: Timer?
@@ -117,6 +117,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     private var rootHeaderCollapsed = false
     private var nativeNavigationBarActive = false
     private var isTransitioningHeader = false
+    private var transitionGeneration = UUID()
     private var blurFadeGeneration = UUID()
     private var scrollHeaderHeight: NSLayoutConstraint?
     private var scrollObservation: NSKeyValueObservation?
@@ -128,16 +129,19 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        platformSetup()
         view.clipsToBounds = true
 
         addChildViewController(associatedNavigationController, toContainerView: view)
         associatedNavigationController.delegate = self
         associatedNavigationController.navigationBar.prefersLargeTitles = false
-        associatedNavigationController.setNavigationBarHidden(
-            !usesNativeBar(for: associatedNavigationController.topViewController),
-            animated: false,
-        )
+        associatedNavigationController.interactivePopGestureRecognizer?.delegate = self
+        if let root = associatedNavigationController.topViewController {
+            let native = usesNativeBar(for: root)
+            root.navigationItem.hidesBackButton = !native
+            associatedNavigationController.setNavigationBarHidden(!native, animated: false)
+        } else {
+            associatedNavigationController.setNavigationBarHidden(true, animated: false)
+        }
         associatedNavigationController.view.clipsToBounds = false
         associatedNavigationController.view.snp.makeConstraints { make in
             make.edges.equalToSuperview()
@@ -290,6 +294,9 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     }
 
     func navigationController(_ navigation: UINavigationController, willShow destination: UIViewController, animated: Bool) {
+        let generation = UUID()
+        transitionGeneration = generation
+
         applySafeAreaInset(for: destination)
         syncNativeNavigationBar(for: destination, animated: animated)
 
@@ -303,6 +310,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
                 coordinator: coordinator,
                 to: destination,
                 enteringCustomHeader: !willCollapse,
+                generation: generation,
             ) {
                 return
             }
@@ -318,20 +326,54 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
             blurBackgroundColor.alpha = 0
         }
         applyAppearance(for: destination, animated: animated && !wasCollapsed && !willCollapse)
+
+        if animated, let coordinator = navigation.transitionCoordinator {
+            // Reconcile immediately if an interactive swipe-back is cancelled;
+            // UIKit does not invoke didShow for cancelled transitions.
+            coordinator.notifyWhenInteractionChanges { [weak self] context in
+                guard let self, self.transitionGeneration == generation, context.isCancelled else { return }
+                let visible = context.viewController(forKey: .from)
+                    ?? self.associatedNavigationController.topViewController
+                guard let visible else { return }
+                self.reconcileVisibleController(visible, animated: true)
+            }
+            coordinator.animate(alongsideTransition: nil) { [weak self] context in
+                guard let self, self.transitionGeneration == generation else { return }
+                let visible = context.viewController(forKey: context.isCancelled ? .from : .to)
+                    ?? self.associatedNavigationController.topViewController
+                guard let visible else { return }
+                self.reconcileVisibleController(visible, animated: false)
+            }
+        }
     }
 
     func navigationController(_: UINavigationController, didShow destination: UIViewController, animated _: Bool) {
         guard !isTransitioningHeader else { return }
-        applySafeAreaInset(for: destination)
-        syncNativeNavigationBar(for: destination, animated: false)
-        commitHeaderState(for: destination)
-        applyAppearance(for: destination, animated: false)
+        reconcileVisibleController(destination, animated: false)
+    }
+
+    private func reconcileVisibleController(_ visible: UIViewController, animated: Bool) {
+        let work = {
+            self.applySafeAreaInset(for: visible)
+            self.syncNativeNavigationBar(for: visible, animated: false)
+            self.commitHeaderState(for: visible)
+            self.applyAppearance(for: visible, animated: animated)
+        }
+        if animated {
+            work()
+        } else {
+            UIView.performWithoutAnimation { work() }
+        }
+        if !rootHeaderCollapsed {
+            scheduleBlurBackgroundFade()
+        }
     }
 
     private func animateHeaderTransition(
         coordinator: UIViewControllerTransitionCoordinator,
         to destination: UIViewController,
         enteringCustomHeader: Bool,
+        generation: UUID,
     ) -> Bool {
         let width = max(view.bounds.width, 1)
         let slideOffset: CGFloat = view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? -width : width
@@ -377,7 +419,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
                 headerContainer.transform = CGAffineTransform(translationX: slideOffset, y: 0)
             }
         }, completion: { [weak self] context in
-            guard let self else { return }
+            guard let self, self.transitionGeneration == generation else { return }
             isTransitioningHeader = false
             let visible = context.viewController(forKey: context.isCancelled ? .from : .to)
                 ?? associatedNavigationController.topViewController
@@ -427,13 +469,16 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     private func syncNativeNavigationBar(for destination: UIViewController?, animated: Bool) {
         let usesNativeBar = usesNativeBar(for: destination)
         nativeNavigationBarActive = usesNativeBar
+        // Custom-header screens own their own back button; keep UIKit from showing a
+        // duplicate/orphan native BackButton (e.g. on Duo's side rail) during push/pop.
+        destination?.navigationItem.hidesBackButton = !usesNativeBar
         if usesNativeBar {
-            let searchController = destination?.navigationItem.searchController
-            let searchOwnsNavBar = searchController.map {
-                $0.isActive || $0.isBeingPresented || $0.isBeingDismissed
-            } ?? false
-            if !searchOwnsNavBar, associatedNavigationController.isNavigationBarHidden {
+            // A native navigation bar hosts navigationItem.searchController even while
+            // search is active; pushing a custom-bar screen hid it, so always restore it.
+            if associatedNavigationController.isNavigationBarHidden {
                 associatedNavigationController.setNavigationBarHidden(false, animated: animated)
+                associatedNavigationController.navigationBar.setNeedsLayout()
+                associatedNavigationController.view.setNeedsLayout()
             }
         } else if !associatedNavigationController.isNavigationBarHidden {
             associatedNavigationController.setNavigationBarHidden(true, animated: animated)
@@ -526,6 +571,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         var title: String
         var transparentTitle: Bool
         var transparentBackground: Bool
+        var collapsed: Bool
         var accentColor: UIColor
         var backButtonWidth: CGFloat
         var titleInset: CGFloat
@@ -534,6 +580,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
             title: "",
             transparentTitle: false,
             transparentBackground: false,
+            collapsed: false,
             accentColor: .systemBlackAndWhite,
             backButtonWidth: 0,
             titleInset: 0,
@@ -551,6 +598,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
         var request = LayoutRequest.defaultAppearance
         request.title = viewController.title ?? ""
+        request.collapsed = rootHeaderCollapsed
         let isPushed = viewController !== viewControllers.first
         request.backButtonWidth = isPushed ? 24 : 0
         request.titleInset = isPushed ? padding : 0
@@ -597,7 +645,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         let apply = { [self] in
             titleLabel.text = request.title
             titleLabel.alpha = request.transparentTitle ? 0 : 1
-            let hideBackground = request.transparentBackground || rootHeaderCollapsed
+            let hideBackground = request.transparentBackground || request.collapsed
             blurBackground.alpha = hideBackground ? 0 : 1
             if hideBackground { blurBackgroundColor.alpha = 0 }
             separator.alpha = hideBackground ? 0 : 1
@@ -622,6 +670,13 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         } else {
             UIView.performWithoutAnimation { apply() }
         }
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === associatedNavigationController.interactivePopGestureRecognizer {
+            return associatedNavigationController.viewControllers.count > 1 && !isTransitioningHeader
+        }
+        return true
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
