@@ -7,7 +7,7 @@
 
 import UIKit
 
-class SpoilerView: UIView {
+class SpoilerView: UIView, UIGestureRecognizerDelegate {
     private let emitter: CAEmitterCell
     private let emitterLayer: CAEmitterLayer
 
@@ -67,7 +67,8 @@ class SpoilerView: UIView {
         addSubview(emitterView)
         emitterView.layer.addSublayer(emitterLayer)
 
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        let tap = StrictTapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        tap.delegate = self
         addGestureRecognizer(tap)
 
         prepareEmitterColor()
@@ -125,7 +126,16 @@ class SpoilerView: UIView {
     private var requestedHidden = false
     private var revealID = UUID()
 
+    func gestureRecognizer(_: UIGestureRecognizer, shouldReceive _: UITouch) -> Bool {
+        enclosingTimelinePager?.isMoving != true
+    }
+
+    func gestureRecognizer(_: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+        isTimelineScrollPan(other)
+    }
+
     @objc func tapped(_ gestureRecognizer: UITapGestureRecognizer) {
+        guard enclosingTimelinePager?.isMoving != true else { return }
         reveal(at: gestureRecognizer.location(in: self))
     }
 

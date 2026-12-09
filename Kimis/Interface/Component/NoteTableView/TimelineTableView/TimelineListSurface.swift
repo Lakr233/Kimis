@@ -141,7 +141,7 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
     private var kind: NoteCell.CellKind?
     private var noteID: NoteID?
     private var onSelect: ((NoteID) -> Void)?
-    private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(openNote))
+    private lazy var tap = StrictTapGestureRecognizer(target: self, action: #selector(openNote))
     private lazy var openNoteElement: OpenNoteAccessibilityElement = {
         let element = OpenNoteAccessibilityElement(accessibilityContainer: self)
         element.isAccessibilityElement = true
@@ -209,8 +209,10 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
 
     func refreshImageVisibility() { presenter?.refreshImageVisibility() }
 
-    // Row navigation must not consume taps handled by media, text links, or buttons.
+    // Row navigation must not consume taps handled by media, text links, or buttons,
+    // nor turn a catch/drag on the timeline pager into a row open on finger lift.
     func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if enclosingTimelinePager?.isMoving == true { return false }
         var hit = touch.view
         while let view = hit, view !== self {
             if view is UIControl || view is UIScrollView || view.interactions.contains(where: { $0 is UIContextMenuInteraction }) {
@@ -222,7 +224,14 @@ private final class NoteRow: ListRowView, UIGestureRecognizerDelegate {
         return true
     }
 
-    @objc private func openNote() { _ = selectNote() }
+    func gestureRecognizer(_: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+        isTimelineScrollPan(other)
+    }
+
+    @objc private func openNote() {
+        guard enclosingTimelinePager?.isMoving != true else { return }
+        _ = selectNote()
+    }
 
     private func selectNote() -> Bool {
         guard let noteID, let onSelect else { return false }

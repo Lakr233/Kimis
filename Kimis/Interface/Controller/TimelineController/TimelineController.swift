@@ -9,6 +9,7 @@ import Combine
 import SnapKit
 import Source
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 class TimelineController: ViewController {
     private typealias Endpoint = TimelineSource.Endpoint
@@ -119,9 +120,7 @@ class TimelineController: ViewController {
         #if targetEnvironment(macCatalyst)
             pager.panGestureRecognizer.isEnabled = false
         #endif
-        if let backGesture = navigationController?.interactivePopGestureRecognizer {
-            pager.panGestureRecognizer.require(toFail: backGesture)
-        }
+        pager.enclosingNavigationController = { [weak self] in self?.navigationController }
         pager.onWindowChanged = { [weak self] attached in
             self?.setShowing(attached)
             if attached { self?.updateFirstFrameCover() }
@@ -388,9 +387,6 @@ class TimelineController: ViewController {
         // Both scroll views decide direction independently at recognition time.
         // A vertical drag must not wait for its enclosing horizontal pager to fail.
         page.table.shouldYieldPanToPager = { [weak pager] pan in pager?.acceptsHorizontalPan(pan) == true }
-        if let backGesture = navigationController?.interactivePopGestureRecognizer {
-            page.table.scrollView.panGestureRecognizer.require(toFail: backGesture)
-        }
         pages[endpoint] = page
         pager.addPage(page)
         page.table.setRowImagesAllowed(showsRowImages)
@@ -714,7 +710,7 @@ private final class FeedPage: UIView {
 }
 
 /// Keeps the feed frames fixed on a translating track inside a stationary viewport.
-private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
+final class TimelinePager: UIView, UIGestureRecognizerDelegate {
     private struct Settlement {
         let index: Int
         let completion: () -> Void
@@ -821,6 +817,7 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
     var onPan: ((UIPanGestureRecognizer) -> Void)?
     var onAccessibilityPage: ((Int) -> Bool)?
     var onWindowChanged: ((Bool) -> Void)?
+    var enclosingNavigationController: (() -> UINavigationController?)?
 
     init() {
         super.init(frame: .zero)
@@ -971,6 +968,16 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
         return acceptsHorizontalPan(panGestureRecognizer) && super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
 
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === panGestureRecognizer,
+              let nav = enclosingNavigationController?(),
+              nav.viewControllers.count > 1
+        else { return false }
+        if other === nav.interactivePopGestureRecognizer { return true }
+        if #available(iOS 26.0, *), other === nav.interactiveContentPopGestureRecognizer { return true }
+        return false
+    }
+
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === catchGesture || other === catchGesture {
             let peer = gestureRecognizer === catchGesture ? other : gestureRecognizer
@@ -993,7 +1000,7 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
         guard pageCount > 1, panGestureRecognizer.isEnabled, bounds.width > 0 else { return false }
         let translation = pan.translation(in: self)
         // Translation is shared by both recognizers and more stable than instantaneous velocity.
-        guard abs(translation.x) > abs(translation.y) * 1.6 else { return false }
+        guard abs(translation.x) > abs(translation.y) * 1.4 else { return false }
         if !allowsEdgeResistance {
             let displayedX = displayedOffsetX
             if translation.x > 0, displayedX <= 0.5 { return false }
@@ -1007,7 +1014,9 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
         var hit = hitTest(start, with: nil)
         while let view = hit, view !== self, !(view.superview is TimelineFeedView) {
             let hasOwnSwipe = view.gestureRecognizers?.contains { $0.isEnabled && ($0 is UIPanGestureRecognizer || $0 is UISwipeGestureRecognizer) } ?? false
-            if view is UIScrollView || hasOwnSwipe { return false }
+            // Non-scrollable UITextView links must not block timeline horizontal paging.
+            let isScrollableContainer = (view as? UIScrollView)?.isScrollEnabled == true
+            if isScrollableContainer || hasOwnSwipe { return false }
             hit = view.superview
         }
         return true
@@ -1022,10 +1031,57 @@ private final class TimelinePager: UIView, UIGestureRecognizerDelegate {
     }
 }
 
-/// A feed tile can be wider than a swipe. Touch-up-inside alone is not a tap,
-/// especially when the pager moves the button underneath the finger.
-final class TimelineAwareImagePreviewButton: UIButton, UIGestureRecognizerDelegate {
-    private var timelinePager: TimelinePager? {
+/// A single-tap recognizer that fails immediately once finger travel exceeds
+/// tap slop in window coordinates, so drags (including ones ignored by a pager,
+/// vertical scroll view, or edge gate) can never fire as a tap on release.
+final class StrictTapGestureRecognizer: UITapGestureRecognizer {
+    var maximumMovement: CGFloat = 10
+    private var initialWindowPoint: CGPoint?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        guard touches.count == 1, let touch = touches.first else {
+            state = .failed
+            return
+        }
+        initialWindowPoint = touch.location(in: nil)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesMoved(touches, with: event)
+        guard let start = initialWindowPoint, let touch = touches.first else {
+            state = .failed
+            return
+        }
+        let current = touch.location(in: nil)
+        if hypot(current.x - start.x, current.y - start.y) > maximumMovement {
+            state = .failed
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let start = initialWindowPoint, let touch = touches.first {
+            let current = touch.location(in: nil)
+            if hypot(current.x - start.x, current.y - start.y) > maximumMovement {
+                state = .failed
+                return
+            }
+            if let view, !view.bounds.contains(touch.location(in: view)) {
+                state = .failed
+                return
+            }
+        }
+        super.touchesEnded(touches, with: event)
+    }
+
+    override func reset() {
+        super.reset()
+        initialWindowPoint = nil
+    }
+}
+
+extension UIView {
+    var enclosingTimelinePager: TimelinePager? {
         var ancestor = superview
         while let view = ancestor {
             if let pager = view as? TimelinePager { return pager }
@@ -1034,9 +1090,21 @@ final class TimelineAwareImagePreviewButton: UIButton, UIGestureRecognizerDelega
         return nil
     }
 
+    func isTimelineScrollPan(_ other: UIGestureRecognizer) -> Bool {
+        if let pager = enclosingTimelinePager, other === pager.panGestureRecognizer {
+            return true
+        }
+        guard let scrollView = other.view as? UIScrollView else { return false }
+        return other === scrollView.panGestureRecognizer && scrollView.superview is TimelineFeedView
+    }
+}
+
+/// A feed tile can be wider than a swipe. Touch-up-inside alone is not a tap,
+/// especially when the pager moves the button underneath the finger.
+final class TimelineAwareImagePreviewButton: UIButton, UIGestureRecognizerDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        let tap = StrictTapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.allowedPressTypes = []
         tap.delegate = self
         addGestureRecognizer(tap)
@@ -1046,21 +1114,18 @@ final class TimelineAwareImagePreviewButton: UIButton, UIGestureRecognizerDelega
     required init?(coder _: NSCoder) { fatalError() }
 
     func gestureRecognizer(_: UIGestureRecognizer, shouldReceive _: UITouch) -> Bool {
-        guard let pager = timelinePager else { return false }
+        guard let pager = enclosingTimelinePager else { return false }
         // A contact that catches the moving pager is not an image tap, even
         // if it stops deceleration before lifting. Evaluate each new touch.
         return !pager.isMoving
     }
 
     func gestureRecognizer(_: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
-        guard let pager = timelinePager else { return false }
-        if other === pager.panGestureRecognizer { return true }
-        guard let scrollView = other.view as? UIScrollView else { return false }
-        return other === scrollView.panGestureRecognizer && scrollView.superview is TimelineFeedView
+        isTimelineScrollPan(other)
     }
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
-        guard isEnabled, let pager = timelinePager, !pager.isMoving,
+        guard isEnabled, let pager = enclosingTimelinePager, !pager.isMoving,
               point(inside: tap.location(in: self), with: nil) else { return }
         sendActions(for: .touchUpInside)
     }
@@ -1068,12 +1133,12 @@ final class TimelineAwareImagePreviewButton: UIButton, UIGestureRecognizerDelega
     override func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) {
         // In the timeline, only the tap recognizer may turn a physical touch
         // into a button action. Keep keyboard/programmatic activation native.
-        if event?.type == .touches, timelinePager != nil { return }
+        if event?.type == .touches, enclosingTimelinePager != nil { return }
         super.sendAction(action, to: target, for: event)
     }
 
     override func accessibilityActivate() -> Bool {
-        guard timelinePager != nil else { return super.accessibilityActivate() }
+        guard enclosingTimelinePager != nil else { return super.accessibilityActivate() }
         guard isEnabled else { return false }
         sendActions(for: .touchUpInside)
         return true

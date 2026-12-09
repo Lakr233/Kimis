@@ -27,7 +27,7 @@ class NotePreviewSimple: UIView {
     let attachments = NoteAttachmentView()
     let renoteHint = TextView.noneInteractive()
 
-    let coverButton = UIButton()
+    let coverButton: UIButton = TimelineAwareImagePreviewButton(frame: .zero)
 
     init() {
         super.init(frame: .zero)

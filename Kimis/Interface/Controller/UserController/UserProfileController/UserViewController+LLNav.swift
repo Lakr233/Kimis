@@ -8,11 +8,15 @@
 import UIKit
 
 extension UserViewController: LLNavControllerAttachable {
+    private var scrolledOffset: CGFloat {
+        tableView.contentOffset.y + tableView.adjustedContentInset.top
+    }
+
     func determineTransparentRequest() -> Bool {
-        tableView.contentOffset.y <= 0
+        scrolledOffset <= 0
     }
 
     func determineTitleShouldShow() -> Bool {
-        tableView.contentOffset.y > 0
+        scrolledOffset > 0
     }
 }
