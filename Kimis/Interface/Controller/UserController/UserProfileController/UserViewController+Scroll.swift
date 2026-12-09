@@ -9,8 +9,9 @@ import UIKit
 
 extension UserViewController {
     func didScroll(toPosition: CGPoint) {
-        if toPosition.y < 0 {
-            userView.bannerImageViewExtraHeight = abs(toPosition.y)
+        let scrolledY = toPosition.y + tableView.adjustedContentInset.top
+        if scrolledY < 0 {
+            userView.bannerImageViewExtraHeight = abs(scrolledY)
         } else if userView.bannerImageViewExtraHeight > 0 {
             userView.bannerImageViewExtraHeight = 0
         }
@@ -19,7 +20,7 @@ extension UserViewController {
             if !isLoadingNotes { updateNotes() }
         }
 
-        var titleTextViewAlpha: CGFloat = toPosition.y / 20
+        var titleTextViewAlpha: CGFloat = scrolledY / 20
         if titleTextViewAlpha < 0 { titleTextViewAlpha = 0 }
         if titleTextViewAlpha > 1 { titleTextViewAlpha = 1 }
         if titleTextView.alpha != titleTextViewAlpha {

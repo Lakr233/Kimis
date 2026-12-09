@@ -69,6 +69,8 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         associatedNavigationController.viewControllers
     }
 
+    let headerContainer = UIView()
+
     let blurBackground: UIVisualEffectView = {
         let effect = UIBlurEffect(style: .dark)
         let view = UIVisualEffectView(effect: effect)
@@ -111,12 +113,11 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     let rightView = UIView()
 
     let titleLineHeight: CGFloat = 50
+    private var headerContentInset: CGFloat { titleLineHeight + 0.5 }
     private var rootHeaderCollapsed = false
     private var nativeNavigationBarActive = false
-    private var defersEdgeToEdgeReturn = false
-    private lazy var navigationTopBelowHeader = associatedNavigationController.view.topAnchor.constraint(equalTo: separator.bottomAnchor)
-    private lazy var navigationTopAtSafeArea = associatedNavigationController.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
-    private lazy var navigationTopAtEdge = associatedNavigationController.view.topAnchor.constraint(equalTo: view.topAnchor)
+    private var isTransitioningHeader = false
+    private var blurFadeGeneration = UUID()
     private var scrollHeaderHeight: NSLayoutConstraint?
     private var scrollObservation: NSKeyValueObservation?
     private var scrollHeaderActive = false
@@ -137,9 +138,15 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
             !usesNativeBar(for: associatedNavigationController.topViewController),
             animated: false,
         )
+        associatedNavigationController.view.clipsToBounds = false
+        associatedNavigationController.view.snp.makeConstraints { make in
+            make.edges.equalToSuperview()
+        }
 
-        view.addSubview(blurBackgroundColor)
-        view.addSubview(blurBackground)
+        view.addSubview(headerContainer)
+        headerContainer.clipsToBounds = false
+        headerContainer.addSubview(blurBackgroundColor)
+        headerContainer.addSubview(blurBackground)
         #if targetEnvironment(macCatalyst)
             // Keep inline headers and their window-drag target stably visible on desktop.
             let scrollableRoot: LLNavScrollableRoot? = nil
@@ -151,7 +158,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
             // Clip title controls at the safe-area edge without moving the status-area backdrop.
             let clipView = UIView()
             clipView.clipsToBounds = true
-            view.addSubview(clipView)
+            headerContainer.addSubview(clipView)
             clipView.snp.makeConstraints { make in
                 make.top.equalTo(view.safeAreaLayoutGuide)
                 make.left.right.equalToSuperview()
@@ -161,14 +168,19 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
             scrollHeaderHeight = height
             titleHost = clipView
         } else {
-            titleHost = view
+            titleHost = headerContainer
         }
         titleHost.addSubview(titleContainer)
         titleHost.addSubview(rightView)
-        view.addSubview(separator)
-        view.addSubview(dragableArea)
+        headerContainer.addSubview(separator)
+        headerContainer.addSubview(dragableArea)
         titleContainer.addSubview(titleLabel)
         titleContainer.addSubview(backButton)
+
+        headerContainer.snp.makeConstraints { make in
+            make.left.right.top.equalToSuperview()
+            make.bottom.equalTo(separator.snp.bottom)
+        }
 
         blurBackground.snp.makeConstraints { make in
             make.left.right.top.equalToSuperview()
@@ -221,12 +233,6 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         backButton.addTarget(self, action: #selector(popCurrent), for: .touchUpInside)
         backButton.isPointerInteractionEnabled = true
 
-        associatedNavigationController.view.clipsToBounds = false
-        associatedNavigationController.view.snp.makeConstraints { make in
-            make.left.right.bottom.equalToSuperview()
-        }
-        navigationTopBelowHeader.isActive = true
-
         dragableArea.snp.makeConstraints { make in
             make.left.equalTo(backButton.snp.right)
             make.top.equalToSuperview()
@@ -237,7 +243,12 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
             }
             make.right.equalTo(rightView.snp.left)
         }
-        updateHeaderGeometry(for: associatedNavigationController.topViewController, animated: false)
+
+        if let root = associatedNavigationController.topViewController {
+            applySafeAreaInset(for: root)
+            commitHeaderState(for: root)
+            applyAppearance(for: root, animated: false)
+        }
         if let scrollableRoot {
             viewControllers.first?.loadViewIfNeeded()
             observeRootScrollView(scrollableRoot.rootHeaderScrollView)
@@ -252,7 +263,6 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
-        updateNavigationTop()
 
         switch traitCollection.userInterfaceStyle {
         case .light: blurBackground.effect = UIBlurEffect(style: .regular)
@@ -280,53 +290,116 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     }
 
     func navigationController(_ navigation: UINavigationController, willShow destination: UIViewController, animated: Bool) {
-        guard !defersEdgeToEdgeReturn else { return }
-        if animated, animateEdgeToEdgeReturn(in: navigation, to: destination) { return }
-        blurBackgroundColor.alpha = 1
-        updateHeaderGeometry(for: destination, animated: animated)
-        updateAppearances()
+        applySafeAreaInset(for: destination)
+        syncNativeNavigationBar(for: destination, animated: animated)
+
+        let wasCollapsed = rootHeaderCollapsed
+        let willCollapse = collapsesHeader(for: destination)
+
+        if animated, wasCollapsed != willCollapse,
+           let coordinator = navigation.transitionCoordinator
+        {
+            if animateHeaderTransition(
+                coordinator: coordinator,
+                to: destination,
+                enteringCustomHeader: !willCollapse,
+            ) {
+                return
+            }
+        }
+
+        isTransitioningHeader = false
+        commitHeaderState(for: destination)
+        let wantsTransparent = (destination as? LLNavControllerAttachable)?.determineTransparentRequest() == true
+        if !willCollapse, !wantsTransparent {
+            blurBackgroundColor.alpha = 1
+            scheduleBlurBackgroundFade()
+        } else {
+            blurBackgroundColor.alpha = 0
+        }
+        applyAppearance(for: destination, animated: animated && !wasCollapsed && !willCollapse)
     }
 
     func navigationController(_: UINavigationController, didShow destination: UIViewController, animated _: Bool) {
-        guard !defersEdgeToEdgeReturn else { return }
-        updateHeaderGeometry(for: destination, animated: false)
-        updateAppearances()
+        guard !isTransitioningHeader else { return }
+        applySafeAreaInset(for: destination)
+        syncNativeNavigationBar(for: destination, animated: false)
+        commitHeaderState(for: destination)
+        applyAppearance(for: destination, animated: false)
     }
 
-    private func animateEdgeToEdgeReturn(in navigation: UINavigationController, to destination: UIViewController) -> Bool {
-        guard hasSideMountedSystemBars, !rootHeaderCollapsed, collapsesHeader(for: destination),
-              let coordinator = navigation.transitionCoordinator,
-              coordinator.viewController(forKey: .to) === destination
-        else { return false }
+    private func animateHeaderTransition(
+        coordinator: UIViewControllerTransitionCoordinator,
+        to destination: UIViewController,
+        enteringCustomHeader: Bool,
+    ) -> Bool {
+        let width = max(view.bounds.width, 1)
+        let slideOffset: CGFloat = view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? -width : width
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
 
-        // Keep the pushed header's layout (and thus the embedded nav's frame) until UIKit
-        // is done with its old-height transition content. Only fade the chrome alongside the pop.
-        let chrome: [UIView] = [titleContainer, rightView, blurBackground, blurBackgroundColor, separator]
-        let initialAlphas = chrome.map(\.alpha)
-        defersEdgeToEdgeReturn = true
-        let registered = coordinator.animateAlongsideTransition(in: view, animation: { _ in
-            chrome.forEach { $0.alpha = 0 }
-        }, completion: { [weak self] context in
-            guard let self, defersEdgeToEdgeReturn else { return }
-            defersEdgeToEdgeReturn = false
-            let visible = context.viewController(forKey: context.isCancelled ? .from : .to)
+        if enteringCustomHeader {
+            // Prepare the pushed screen's header synchronously before the first frame
+            // so the incoming bar never flashes the root controller's title.
+            commitHeaderState(for: destination)
+            let wantsTransparent = (destination as? LLNavControllerAttachable)?.determineTransparentRequest() == true
+            blurBackgroundColor.alpha = wantsTransparent ? 0 : 1
             UIView.performWithoutAnimation {
-                self.updateHeaderGeometry(for: visible ?? self.associatedNavigationController.topViewController, animated: false)
-                if context.isCancelled {
-                    for (view, alpha) in zip(chrome, initialAlphas) { view.alpha = alpha }
+                applyAppearance(for: destination, animated: false)
+                headerContainer.isHidden = false
+                if reduceMotion {
+                    headerContainer.transform = .identity
+                    headerContainer.alpha = 0
                 } else {
-                    // The backdrop and separator have already faded out. Hide the controls
-                    // before restoring their container opacity for the next push.
-                    self.blurBackgroundColor.isHidden = true
-                    self.titleContainer.isHidden = true
-                    self.rightView.isHidden = true
-                    self.titleContainer.alpha = 1
-                    self.rightView.alpha = 1
+                    headerContainer.transform = CGAffineTransform(translationX: slideOffset, y: 0)
+                    headerContainer.alpha = 1
+                }
+                view.layoutIfNeeded()
+            }
+        } else {
+            // Keep the outgoing screen's chrome intact while it slides out over the
+            // full-height collapsed root. Both views keep their own safe-area insets.
+            UIView.performWithoutAnimation {
+                headerContainer.isHidden = false
+                headerContainer.transform = .identity
+                headerContainer.alpha = 1
+            }
+        }
+
+        isTransitioningHeader = true
+        let registered = coordinator.animate(alongsideTransition: { [weak self] _ in
+            guard let self else { return }
+            if enteringCustomHeader {
+                headerContainer.transform = .identity
+                headerContainer.alpha = 1
+            } else if reduceMotion {
+                headerContainer.alpha = 0
+            } else {
+                headerContainer.transform = CGAffineTransform(translationX: slideOffset, y: 0)
+            }
+        }, completion: { [weak self] context in
+            guard let self else { return }
+            isTransitioningHeader = false
+            let visible = context.viewController(forKey: context.isCancelled ? .from : .to)
+                ?? associatedNavigationController.topViewController
+            UIView.performWithoutAnimation {
+                self.headerContainer.transform = .identity
+                self.headerContainer.alpha = 1
+                if let visible {
+                    self.applySafeAreaInset(for: visible)
+                    self.syncNativeNavigationBar(for: visible, animated: false)
+                    self.commitHeaderState(for: visible)
+                    self.applyAppearance(for: visible, animated: false)
                 }
             }
-            updateAppearances()
+            if !rootHeaderCollapsed {
+                scheduleBlurBackgroundFade()
+            }
         })
-        if !registered { defersEdgeToEdgeReturn = false }
+        if !registered {
+            isTransitioningHeader = false
+            headerContainer.transform = .identity
+            headerContainer.alpha = 1
+        }
         return registered
     }
 
@@ -339,66 +412,57 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         return destination === viewControllers.first && (destination as? LLNavControllerAttachable)?.collapsesRootNavigationBar() == true
     }
 
-    private func updateHeaderGeometry(for destination: UIViewController?, animated: Bool) {
+    private func isScrollableRoot(_ destination: UIViewController?) -> Bool {
+        destination === viewControllers.first && scrollHeaderHeight != nil
+    }
+
+    private func applySafeAreaInset(for destination: UIViewController) {
+        let needsHeaderInset = !collapsesHeader(for: destination) && !isScrollableRoot(destination)
+        let targetTop: CGFloat = needsHeaderInset ? headerContentInset : 0
+        if abs(destination.additionalSafeAreaInsets.top - targetTop) > 0.1 {
+            destination.additionalSafeAreaInsets.top = targetTop
+        }
+    }
+
+    private func syncNativeNavigationBar(for destination: UIViewController?, animated: Bool) {
         let usesNativeBar = usesNativeBar(for: destination)
-        let collapsed = collapsesHeader(for: destination)
-        let scrolls = destination === viewControllers.first && scrollHeaderHeight != nil
+        nativeNavigationBarActive = usesNativeBar
         if usesNativeBar {
             let searchController = destination?.navigationItem.searchController
             let searchOwnsNavBar = searchController.map {
                 $0.isActive || $0.isBeingPresented || $0.isBeingDismissed
             } ?? false
             if !searchOwnsNavBar, associatedNavigationController.isNavigationBarHidden {
-                associatedNavigationController.setNavigationBarHidden(false, animated: false)
+                associatedNavigationController.setNavigationBarHidden(false, animated: animated)
             }
         } else if !associatedNavigationController.isNavigationBarHidden {
-            associatedNavigationController.setNavigationBarHidden(true, animated: false)
+            associatedNavigationController.setNavigationBarHidden(true, animated: animated)
         }
-        guard rootHeaderCollapsed != collapsed || scrollHeaderActive != scrolls || nativeNavigationBarActive != usesNativeBar else { return }
+    }
+
+    private func commitHeaderState(for destination: UIViewController?) {
+        let collapsed = collapsesHeader(for: destination)
+        let scrolls = isScrollableRoot(destination)
         rootHeaderCollapsed = collapsed
-        nativeNavigationBarActive = usesNativeBar
         scrollHeaderActive = scrolls
         previousScrollPosition = nil
         setScrollHeaderOffset(0)
-        // Keep hidden root chrome out of the first frame, before the appearance update runs.
-        titleContainer.isHidden = collapsed
-        rightView.isHidden = collapsed
-        blurBackground.isHidden = collapsed
-        blurBackgroundColor.isHidden = collapsed
-        separator.isHidden = collapsed
-        titleContainer.snp.updateConstraints { make in
-            make.height.equalTo(collapsed ? 0 : titleLineHeight)
+        headerContainer.isHidden = collapsed
+        headerContainer.isUserInteractionEnabled = !collapsed
+        dragableArea.isUserInteractionEnabled = !collapsed && !nativeNavigationBarActive
+        if collapsed {
+            blurBackgroundColor.alpha = 0
         }
-        updateNavigationTop()
-        if animated, let coordinator = associatedNavigationController.transitionCoordinator,
-           coordinator.animate(alongsideTransition: { [weak self] _ in self?.view.layoutIfNeeded() }, completion: nil) {
-            return
-        }
-        view.layoutIfNeeded()
     }
 
-    private var hasSideMountedSystemBars: Bool {
-        if #available(iOS 27.1, *) {
-            return traitCollection.userInterfaceIdiom == .phone && traitCollection.verticalBarEdge != .unspecified
+    private func scheduleBlurBackgroundFade() {
+        guard blurBackgroundColor.alpha > 0 else { return }
+        let generation = UUID()
+        blurFadeGeneration = generation
+        withMainActor(delay: 0.5) { [weak self] in
+            guard let self, blurFadeGeneration == generation, !isTransitioningHeader, !rootHeaderCollapsed else { return }
+            withUIKitAnimation { self.blurBackgroundColor.alpha = 0 }
         }
-        return false
-    }
-
-    private func updateNavigationTop() {
-        // Native navigation bars (e.g. Search on iOS/iPadOS) and Duo side-mounted bars
-        // own their own top safe area instead of sitting below a collapsed header.
-        let extendsToTop = nativeNavigationBarActive || (rootHeaderCollapsed && hasSideMountedSystemBars)
-        let top = if extendsToTop {
-            navigationTopAtEdge
-        } else if rootHeaderCollapsed || scrollHeaderActive {
-            navigationTopAtSafeArea
-        } else {
-            navigationTopBelowHeader
-        }
-        guard !top.isActive else { return }
-        NSLayoutConstraint.deactivate([navigationTopBelowHeader, navigationTopAtEdge, navigationTopAtSafeArea])
-        top.isActive = true
-        dragableArea.isUserInteractionEnabled = !extendsToTop
     }
 
     private func observeRootScrollView(_ scrollView: UIScrollView) {
@@ -448,10 +512,12 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         if UIAccessibility.isVoiceOverRunning { setScrollHeaderOffset(0) }
     }
 
-    private let queue = DispatchQueue(label: "wiki.qaq.\(#file).updateAppearances")
-
     @objc func updateAppearances() {
-        queue.async { self._updateAppearances() }
+        withMainActor { [weak self] in
+            guard let self, !isTransitioningHeader else { return }
+            guard let viewController = viewControllers.last else { return }
+            applyAppearance(for: viewController, animated: true)
+        }
     }
 
     weak var previousViewController: UIViewController?
@@ -476,89 +542,65 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
     var currentLayoutRequest: LayoutRequest = .defaultAppearance
 
-    private func _updateAppearances() {
-        assert(!Thread.isMainThread)
-        let sem = DispatchSemaphore(value: 0)
-        withMainActor { [self] in
-            // The stack may already report the incoming root during an interactive pop.
-            guard !defersEdgeToEdgeReturn else {
-                sem.signal()
-                return
-            }
-            if let boundaryView = associatedNavigationController.view.subviews[safe: 0] {
-                if boundaryView.clipsToBounds { boundaryView.clipsToBounds = false }
-            }
-
-            guard let viewController = viewControllers.last else {
-                assertionFailure()
-                return
-            }
-            defer { previousViewController = viewController }
-
-            // TODO: change padding based on NavController's width
-            // padding = IH.preferredViewPadding(usingWidth: view.bounds.width)
-
-            var request = LayoutRequest.defaultAppearance
-            request.title = viewController.title ?? ""
-            request.backButtonWidth = viewControllers.count > 1 ? 24 : 0
-            request.titleInset = viewControllers.count > 1 ? padding : 0
-
-            if previousViewController != viewController {
-                rightView.removeSubviews()
-            }
-
-            if let attachable = viewController as? LLNavControllerAttachable {
-                if previousViewController != viewController,
-                   let view = attachable.createRightBarView(),
-                   let width = attachable.determineRightBarWidth()
-                {
-                    rightView.removeSubviews()
-                    rightView.addSubview(view)
-                    view.snp.makeConstraints { make in
-                        make.edges.equalToSuperview()
-                    }
-                    rightView.snp.updateConstraints { make in
-                        make.width.equalTo(width)
-                    }
-                    UIView.performWithoutAnimation { view.layoutIfNeeded() }
-                }
-
-                request.transparentBackground = attachable.determineTransparentRequest()
-                if let color = attachable.determineAccentColor() { request.accentColor = color }
-                request.transparentTitle = !attachable.determineTitleShouldShow()
-            }
-
-            if blurBackgroundColor.alpha > 0 {
-                withMainActor(delay: 0.5) { [weak self] in
-                    guard let self, !defersEdgeToEdgeReturn else { return }
-                    withUIKitAnimation { self.blurBackgroundColor.alpha = 0 }
-                }
-            }
-
-            layout(request: request) { sem.signal() }
+    private func applyAppearance(for viewController: UIViewController, animated: Bool) {
+        assert(Thread.isMainThread)
+        if let boundaryView = associatedNavigationController.view.subviews[safe: 0] {
+            if boundaryView.clipsToBounds { boundaryView.clipsToBounds = false }
         }
-        sem.wait()
+        defer { previousViewController = viewController }
+
+        var request = LayoutRequest.defaultAppearance
+        request.title = viewController.title ?? ""
+        let isPushed = viewController !== viewControllers.first
+        request.backButtonWidth = isPushed ? 24 : 0
+        request.titleInset = isPushed ? padding : 0
+
+        if previousViewController !== viewController {
+            rightView.removeSubviews()
+            rightView.snp.updateConstraints { make in
+                make.width.equalTo(0)
+            }
+        }
+
+        if let attachable = viewController as? LLNavControllerAttachable {
+            if previousViewController !== viewController,
+               let view = attachable.createRightBarView(),
+               let width = attachable.determineRightBarWidth()
+            {
+                rightView.removeSubviews()
+                rightView.addSubview(view)
+                view.snp.makeConstraints { make in
+                    make.edges.equalToSuperview()
+                }
+                rightView.snp.updateConstraints { make in
+                    make.width.equalTo(width)
+                }
+                UIView.performWithoutAnimation { view.layoutIfNeeded() }
+            }
+
+            request.transparentBackground = attachable.determineTransparentRequest()
+            if let color = attachable.determineAccentColor() { request.accentColor = color }
+            request.transparentTitle = !attachable.determineTitleShouldShow()
+        }
+
+        if !rootHeaderCollapsed {
+            scheduleBlurBackgroundFade()
+        }
+
+        layout(request: request, animated: animated)
     }
 
-    private func layout(request: LayoutRequest, completion: @escaping () -> Void) {
+    private func layout(request: LayoutRequest, animated: Bool) {
         assert(Thread.isMainThread)
-        if request == currentLayoutRequest {
-            completion()
-            return
-        }
+        guard request != currentLayoutRequest else { return }
         currentLayoutRequest = request
-        UIView.performWithoutAnimation {
-            view.layoutIfNeeded()
-        }
-        withUIKitAnimation { [self] in
+        let apply = { [self] in
             titleLabel.text = request.title
             titleLabel.alpha = request.transparentTitle ? 0 : 1
             let hideBackground = request.transparentBackground || rootHeaderCollapsed
             blurBackground.alpha = hideBackground ? 0 : 1
-            blurBackgroundColor.isHidden = rootHeaderCollapsed
+            if hideBackground { blurBackgroundColor.alpha = 0 }
             separator.alpha = hideBackground ? 0 : 1
-            titleContainer.isHidden = rootHeaderCollapsed
-            rightView.isHidden = rootHeaderCollapsed
             backButton.tintColor = request.accentColor
             titleLabel.textColor = request.accentColor
             backButton.isUserInteractionEnabled = request.backButtonWidth > 0
@@ -570,8 +612,16 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
             titleLabel.snp.updateConstraints { make in
                 make.left.equalTo(backButton.snp.right).offset(request.titleInset)
             }
-            view.layoutIfNeeded()
-        } completion: { completion() }
+            headerContainer.layoutIfNeeded()
+        }
+        if animated {
+            UIView.performWithoutAnimation {
+                headerContainer.layoutIfNeeded()
+            }
+            withUIKitAnimation { apply() }
+        } else {
+            UIView.performWithoutAnimation { apply() }
+        }
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
@@ -592,8 +642,10 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         #if targetEnvironment(macCatalyst)
-            if let loc = touches.first?.location(in: view),
-               dragableArea.frame.contains(loc)
+            if !headerContainer.isHidden,
+               dragableArea.isUserInteractionEnabled,
+               let loc = touches.first?.location(in: dragableArea),
+               dragableArea.bounds.contains(loc)
             {
                 performMacCatalystWindowDrag()
             }

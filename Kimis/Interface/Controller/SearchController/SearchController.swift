@@ -275,6 +275,7 @@ class SearchController: ViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        let browseView = landing.collectionView
         #if targetEnvironment(macCatalyst)
             updateControlsHeight()
             guard browsing else { return }
@@ -288,26 +289,22 @@ class SearchController: ViewController {
                 return
             }
         #else
-            // Use the full viewport when the guide is resting at the bottom safe area; only
-            // a docked keyboard should shorten it. Scroll views handle resting bar insets.
+            // Keep scroll views full-height and express keyboard overlap via contentInset
+            // so focusing the search bar never resizes the collection view mid-transition
+            // (which on Duo causes UIKit's search presentation to clamp content behind the bar).
             let keyboardTop = keyboard.dockedTop(in: view.safeAreaLayoutGuide.layoutFrame)
-            let bottom = keyboardTop.map { min(0, $0 - view.bounds.maxY) } ?? 0
-            var changed = false
-            if browseBottom.constant != bottom {
-                browseBottom.constant = bottom
-                changed = true
+            let keyboardOverlap = keyboardTop.map { max(0, view.bounds.maxY - $0) } ?? 0
+            let keyboardInset = max(0, keyboardOverlap - view.safeAreaInsets.bottom)
+            if abs(browseView.contentInset.bottom - keyboardInset) > 0.5 {
+                browseView.contentInset.bottom = keyboardInset
+                browseView.verticalScrollIndicatorInsets.bottom = keyboardInset
             }
-            if tableBottom.constant != bottom {
-                tableBottom.constant = bottom
-                changed = true
-            }
-            if changed {
-                view.setNeedsLayout()
-                return
+            if abs(tableView.contentInset.bottom - keyboardInset) > 0.5 {
+                tableView.contentInset.bottom = keyboardInset
+                tableView.verticalScrollIndicatorInsets.bottom = keyboardInset
             }
             guard browsing else { return }
         #endif
-        let browseView = landing.collectionView
         #if targetEnvironment(macCatalyst)
             guard !restoreFocus, !searchBar.searchTextField.isFirstResponder,
                   let target = pendingBrowseOffset, browseView.bounds.height > 0
