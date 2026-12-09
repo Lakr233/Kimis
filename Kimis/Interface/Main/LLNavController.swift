@@ -133,7 +133,10 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         addChildViewController(associatedNavigationController, toContainerView: view)
         associatedNavigationController.delegate = self
         associatedNavigationController.navigationBar.prefersLargeTitles = false
-        associatedNavigationController.navigationBar.isHidden = true
+        associatedNavigationController.setNavigationBarHidden(
+            !usesNativeBar(for: associatedNavigationController.topViewController),
+            animated: false,
+        )
 
         view.addSubview(blurBackgroundColor)
         view.addSubview(blurBackground)
