@@ -50,22 +50,20 @@ class UsersListController: ViewController {
             make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
         }
 
-        #if !targetEnvironment(macCatalyst)
-            refreshBarItem.addSubview(refreshButton)
-            refreshBarItem.addSubview(refreshIndicator)
-            refreshBarItem.snp.makeConstraints { make in
-                make.width.equalTo(30)
-                make.height.equalTo(30).priority(.low)
-            }
+        refreshBarItem.addSubview(refreshButton)
+        refreshBarItem.addSubview(refreshIndicator)
+        refreshBarItem.snp.makeConstraints { make in
+            make.width.equalTo(30)
+            make.height.equalTo(30).priority(.low)
+        }
 
-            refreshButton.imageView?.tintColor = .accent
-            refreshButton.snp.makeConstraints { make in
-                make.width.equalTo(30)
-            }
-            refreshButton.addTarget(self, action: #selector(refreshItems), for: .touchUpInside)
-            refreshButton.snp.makeConstraints { $0.edges.equalToSuperview() }
-            refreshIndicator.snp.makeConstraints { $0.center.equalToSuperview() }
-        #endif
+        refreshButton.imageView?.tintColor = .accent
+        refreshButton.snp.makeConstraints { make in
+            make.width.equalTo(30)
+        }
+        refreshButton.addTarget(self, action: #selector(refreshItems), for: .touchUpInside)
+        refreshButton.snp.makeConstraints { $0.edges.equalToSuperview() }
+        refreshIndicator.snp.makeConstraints { $0.center.equalToSuperview() }
 
         $isLoading
             .debounce(for: .seconds(0.1), scheduler: DispatchQueue.global())

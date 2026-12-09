@@ -48,7 +48,6 @@ class TimelineController: ViewController {
     }
 
     var extendsFeedToTopEdge: Bool { false }
-    var keepsFeedTabsPinned: Bool { false }
 
     init() {
         super.init(nibName: nil, bundle: nil)
@@ -66,20 +65,18 @@ class TimelineController: ViewController {
         super.viewDidLoad()
 
         view.addSubview(pager)
-        view.addSubview(tabHeader)
         pager.snp.makeConstraints { make in
             // The feed rows center their contents; the pager must also receive pans in both gutters.
             make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
             make.bottom.equalToSuperview()
-            if keepsFeedTabsPinned {
-                make.top.equalTo(tabHeader.snp.bottom)
-            } else if extendsFeedToTopEdge {
+            if extendsFeedToTopEdge {
                 make.top.equalToSuperview()
             } else {
                 make.top.equalTo(view.safeAreaLayoutGuide)
             }
         }
 
+        view.addSubview(tabHeader)
         tabHeader.clipsToBounds = true
         tabHeader.addSubview(tabStrip)
         tabHeader.snp.makeConstraints { make in
@@ -353,9 +350,8 @@ class TimelineController: ViewController {
     }
 
     private var pageInsets: UIEdgeInsets {
-        // Overlay tabs need an inset; pinned tabs already sit above the pager's frame.
-        let top = keepsFeedTabsPinned ? 0 : max(0, tabHeader.frame.maxY - pager.frame.minY)
-        return UIEdgeInsets(top: top, left: 0, bottom: view.safeAreaInsets.bottom, right: 0)
+        // Leave room for the safe-area-pinned tabs at rest without clipping the scrolling feed there.
+        UIEdgeInsets(top: max(0, tabHeader.frame.maxY - pager.frame.minY), left: 0, bottom: view.safeAreaInsets.bottom, right: 0)
     }
 
     private func layoutPages() {
@@ -387,7 +383,6 @@ class TimelineController: ViewController {
     }
 
     private func updateHeader(for table: UIScrollView) {
-        guard !keepsFeedTabsPinned else { return }
         let top = -table.adjustedContentInset.top
         let bottom = max(top, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height)
         let position = min(max(top, table.contentOffset.y), bottom) - top

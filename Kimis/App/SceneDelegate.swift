@@ -10,9 +10,6 @@ import UIKit
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    #if targetEnvironment(macCatalyst)
-        private var macToolbar: MacWindowToolbar?
-    #endif
     private var offersTimelineFirstFrameCover = false
 
     func takeTimelineFirstFrameCover() -> Bool {
@@ -26,18 +23,18 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // If using a storyboard, the `window` property will automatically be initialized and attached to the scene.
         // This delegate does not imply the connecting scene or session are new (see `application:configurationForConnectingSceneSession` instead).
         guard let windowScene = (scene as? UIWindowScene) else { return }
+        #if targetEnvironment(macCatalyst)
+            if let titlebar = windowScene.titlebar {
+                titlebar.titleVisibility = .hidden
+                titlebar.toolbar = nil
+            }
+        #endif
         windowScene.sizeRestrictions?.minimumSize = CGSize(width: 500, height: 500)
 
         let window = UIWindow(windowScene: windowScene)
         // A scene that starts in setup must not cover its first feed after login.
         offersTimelineFirstFrameCover = AppConfig.current.introductionCompleted && !Account.shared.loginRequested
-        let root = RootController()
-        #if targetEnvironment(macCatalyst)
-            let macToolbar = MacWindowToolbar(scene: windowScene, root: root)
-            self.macToolbar = macToolbar
-            root.macToolbar = macToolbar
-        #endif
-        window.rootViewController = root
+        window.rootViewController = RootController()
         self.window = window
         window.makeKeyAndVisible()
     }
