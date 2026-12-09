@@ -30,17 +30,27 @@ class SearchController: ViewController {
         fileprivate let browseOffset: CGFloat
     }
 
-    private let searchBar = UISearchBar()
-    private let scopeBar = UISegmentedControl()
+    #if targetEnvironment(macCatalyst)
+        private let searchBar = UISearchBar()
+        private let scopeBar = UISegmentedControl()
+        private let controls = UIStackView()
+        private lazy var landing = SearchDiscoverLanding(controls: controls)
+        private var resultsKeyboardLimit: NSLayoutConstraint!
+        private var resultsTop: NSLayoutConstraint!
+        private var hiddenResultsTop: NSLayoutConstraint!
+        private var resultsControlsHeight: NSLayoutConstraint!
+    #else
+        private let searchController = UISearchController(searchResultsController: nil)
+        private var searchBar: UISearchBar { searchController.searchBar }
+        private lazy var landing = SearchDiscoverLanding(controls: nil)
+        private var tableBottom: NSLayoutConstraint!
+        private var lastTableTopInset: CGFloat = 0
+        private var restoringSearch = false
+        private var pendingRestoreDraft: String?
+    #endif
     private let tableView = UITableView(frame: .zero, style: .plain)
-    private let controls = UIStackView()
-    private lazy var landing = SearchDiscoverLanding(controls: controls)
     private lazy var keyboard = KeyboardOcclusion(in: view)
     private var browseBottom: NSLayoutConstraint!
-    private var resultsKeyboardLimit: NSLayoutConstraint!
-    private var resultsTop: NSLayoutConstraint!
-    private var hiddenResultsTop: NSLayoutConstraint!
-    private var resultsControlsHeight: NSLayoutConstraint!
     private var browsing = true
     private var pendingBrowseOffset: CGFloat?
     private let serviceForSource: (Source) -> SearchResultsService
@@ -99,25 +109,25 @@ class SearchController: ViewController {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         view.tintColor = .accent
-        searchBar.searchBarStyle = .minimal
-        searchBar.placeholder = NSLocalizedString("Search notes or users", comment: "Placeholder for the beta search field")
-        searchBar.searchTextField.accessibilityLabel = searchBar.placeholder
-        searchBar.searchTextField.accessibilityIdentifier = "search.input"
-        searchBar.searchTextField.font = .preferredFont(forTextStyle: .body)
-        searchBar.searchTextField.adjustsFontForContentSizeCategory = true
-        searchBar.searchTextField.textColor = .label
-        searchBar.searchTextField.backgroundColor = .secondarySystemFill
-        searchBar.returnKeyType = .search
-        searchBar.autocapitalizationType = .none
-        searchBar.delegate = self
-        // EditingChanged also gives marked-input commits a chance to reconcile, even if the text is unchanged.
-        searchBar.searchTextField.addTarget(self, action: #selector(editingChanged), for: .editingChanged)
-
-        scopeBar.addTarget(self, action: #selector(scopeChanged), for: .valueChanged)
-        scopeBar.accessibilityLabel = NSLocalizedString("Search scope", comment: "Accessibility label for the search filter control")
-        scopeBar.accessibilityIdentifier = "search.scope"
-        scopeBar.isHidden = true
         #if targetEnvironment(macCatalyst)
+            searchBar.searchBarStyle = .minimal
+            searchBar.placeholder = NSLocalizedString("Search notes or users", comment: "Placeholder for the beta search field")
+            searchBar.searchTextField.accessibilityLabel = searchBar.placeholder
+            searchBar.searchTextField.accessibilityIdentifier = "search.input"
+            searchBar.searchTextField.font = .preferredFont(forTextStyle: .body)
+            searchBar.searchTextField.adjustsFontForContentSizeCategory = true
+            searchBar.searchTextField.textColor = .label
+            searchBar.searchTextField.backgroundColor = .secondarySystemFill
+            searchBar.returnKeyType = .search
+            searchBar.autocapitalizationType = .none
+            searchBar.delegate = self
+            // EditingChanged also gives marked-input commits a chance to reconcile, even if the text is unchanged.
+            searchBar.searchTextField.addTarget(self, action: #selector(editingChanged), for: .editingChanged)
+
+            scopeBar.addTarget(self, action: #selector(scopeChanged), for: .valueChanged)
+            scopeBar.accessibilityLabel = NSLocalizedString("Search scope", comment: "Accessibility label for the search filter control")
+            scopeBar.accessibilityIdentifier = "search.scope"
+            scopeBar.isHidden = true
             // Include the native search field's inner padding outside the reading column.
             let searchBarContainer = UIView()
             searchBar.translatesAutoresizingMaskIntoConstraints = false
@@ -129,19 +139,39 @@ class SearchController: ViewController {
                 searchBar.bottomAnchor.constraint(equalTo: searchBarContainer.bottomAnchor),
             ])
             controls.addArrangedSubview(searchBarContainer)
+            controls.addArrangedSubview(scopeBar)
+            controls.axis = .vertical
+            controls.spacing = 4
+            controls.isLayoutMarginsRelativeArrangement = true
+            controls.directionalLayoutMargins = .init(top: 0, leading: 0, bottom: 8, trailing: 0)
         #else
-            controls.addArrangedSubview(searchBar)
+            searchController.obscuresBackgroundDuringPresentation = false
+            searchController.hidesNavigationBarDuringPresentation = true
+            searchController.automaticallyShowsCancelButton = true
+            searchController.automaticallyShowsScopeBar = false
+            searchController.delegate = self
+            searchBar.placeholder = NSLocalizedString("Search notes or users", comment: "Placeholder for the beta search field")
+            searchBar.searchTextField.accessibilityLabel = searchBar.placeholder
+            searchBar.searchTextField.accessibilityIdentifier = "search.input"
+            searchBar.returnKeyType = .search
+            searchBar.autocapitalizationType = .none
+            searchBar.delegate = self
+            // EditingChanged also gives marked-input commits a chance to reconcile, even if the text is unchanged.
+            searchBar.searchTextField.addTarget(self, action: #selector(editingChanged), for: .editingChanged)
+            navigationItem.searchController = searchController
+            navigationItem.hidesSearchBarWhenScrolling = false
+            navigationItem.preferredSearchBarPlacement = .stacked
+            definesPresentationContext = true
         #endif
-        controls.addArrangedSubview(scopeBar)
-        controls.axis = .vertical
-        controls.spacing = 4
-        controls.isLayoutMarginsRelativeArrangement = true
-        controls.directionalLayoutMargins = .init(top: 0, leading: 0, bottom: 8, trailing: 0)
 
         tableView.translatesAutoresizingMaskIntoConstraints = false
         tableView.backgroundColor = .systemBackground
         tableView.accessibilityIdentifier = "search.results"
-        tableView.contentInsetAdjustmentBehavior = .never
+        #if targetEnvironment(macCatalyst)
+            tableView.contentInsetAdjustmentBehavior = .never
+        #else
+            tableView.contentInsetAdjustmentBehavior = .always
+        #endif
         tableView.keyboardDismissMode = .interactive
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 64
@@ -175,28 +205,41 @@ class SearchController: ViewController {
         view.addSubview(tableView)
         _ = keyboard // Ensure keyboard-guide changes trigger a layout pass, including on iOS 16.
         view.keyboardLayoutGuide.followsUndockedKeyboard = false
-        browseBottom = browseView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-        resultsKeyboardLimit = browseView.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
-        resultsTop = tableView.topAnchor.constraint(equalTo: browseView.bottomAnchor)
-        hiddenResultsTop = tableView.topAnchor.constraint(equalTo: tableView.bottomAnchor)
-        resultsControlsHeight = browseView.heightAnchor.constraint(equalToConstant: 56)
-        // In very short windows, fit the controls viewport above the keyboard even if it's clipped.
-        resultsControlsHeight.priority = .init(999)
         // Constrain row content, not the scrolling surface, so the scroll indicator hugs the edge and gutters scroll too.
         tableView.insetsContentViewsToSafeArea = false
         #if targetEnvironment(macCatalyst)
+            browseBottom = browseView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            resultsKeyboardLimit = browseView.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
+            resultsTop = tableView.topAnchor.constraint(equalTo: browseView.bottomAnchor)
+            hiddenResultsTop = tableView.topAnchor.constraint(equalTo: tableView.bottomAnchor)
+            resultsControlsHeight = browseView.heightAnchor.constraint(equalToConstant: 56)
+            // In very short windows, fit the controls viewport above the keyboard even if it's clipped.
+            resultsControlsHeight.priority = .init(999)
             tableView.addGestureRecognizer(SearchGutterTap(target: nil, action: nil))
+            NSLayoutConstraint.activate([
+                searchBar.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+                browseBottom,
+                tableView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+                tableView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+                tableView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+                browseView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+                browseView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+                browseView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            ])
+        #else
+            browseBottom = browseView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            tableBottom = tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            NSLayoutConstraint.activate([
+                browseView.topAnchor.constraint(equalTo: view.topAnchor),
+                browseView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+                browseView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+                browseBottom,
+                tableView.topAnchor.constraint(equalTo: view.topAnchor),
+                tableView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+                tableView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+                tableBottom,
+            ])
         #endif
-        NSLayoutConstraint.activate([
-            searchBar.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            browseBottom,
-            tableView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            tableView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            tableView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-            browseView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            browseView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            browseView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-        ])
 
         Account.shared.$source.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
             guard let self, self.source !== Account.shared.source else { return }
@@ -210,6 +253,13 @@ class SearchController: ViewController {
             self.results = nil
             self.isSubmitted = false
             self.searchBar.resignFirstResponder()
+            #if !targetEnvironment(macCatalyst)
+                self.restoringSearch = false
+                self.pendingRestoreDraft = nil
+                if self.searchController.isActive {
+                    self.searchController.isActive = false
+                }
+            #endif
             self.render(resetPosition: true)
         }.store(in: &cancellable)
         render(resetPosition: true)
@@ -225,21 +275,49 @@ class SearchController: ViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        updateControlsHeight()
-        guard browsing else { return }
-        // Use the full viewport when the guide is resting at the bottom safe area; only
-        // a docked keyboard should shorten it. The collection handles resting bar insets.
-        let keyboardTop = keyboard.dockedTop(in: view.safeAreaLayoutGuide.layoutFrame)
-        let bottom = keyboardTop.map { min(0, $0 - view.bounds.maxY) } ?? 0
-        if browseBottom.constant != bottom {
-            browseBottom.constant = bottom
-            view.setNeedsLayout()
-            return
-        }
+        #if targetEnvironment(macCatalyst)
+            updateControlsHeight()
+            guard browsing else { return }
+            // Use the full viewport when the guide is resting at the bottom safe area; only
+            // a docked keyboard should shorten it. The collection handles resting bar insets.
+            let keyboardTop = keyboard.dockedTop(in: view.safeAreaLayoutGuide.layoutFrame)
+            let bottom = keyboardTop.map { min(0, $0 - view.bounds.maxY) } ?? 0
+            if browseBottom.constant != bottom {
+                browseBottom.constant = bottom
+                view.setNeedsLayout()
+                return
+            }
+        #else
+            // Use the full viewport when the guide is resting at the bottom safe area; only
+            // a docked keyboard should shorten it. Scroll views handle resting bar insets.
+            let keyboardTop = keyboard.dockedTop(in: view.safeAreaLayoutGuide.layoutFrame)
+            let bottom = keyboardTop.map { min(0, $0 - view.bounds.maxY) } ?? 0
+            var changed = false
+            if browseBottom.constant != bottom {
+                browseBottom.constant = bottom
+                changed = true
+            }
+            if tableBottom.constant != bottom {
+                tableBottom.constant = bottom
+                changed = true
+            }
+            if changed {
+                view.setNeedsLayout()
+                return
+            }
+            guard browsing else { return }
+        #endif
         let browseView = landing.collectionView
-        guard !restoreFocus, !searchBar.searchTextField.isFirstResponder,
-              let target = pendingBrowseOffset, browseView.bounds.height > 0
-        else { return }
+        #if targetEnvironment(macCatalyst)
+            guard !restoreFocus, !searchBar.searchTextField.isFirstResponder,
+                  let target = pendingBrowseOffset, browseView.bounds.height > 0
+            else { return }
+        #else
+            guard !restoreFocus, !restoringSearch, !searchController.isActive,
+                  !searchBar.searchTextField.isFirstResponder,
+                  let target = pendingBrowseOffset, browseView.bounds.height > 0
+            else { return }
+        #endif
         browseView.layoutIfNeeded()
         let inset = browseView.adjustedContentInset
         let maximum = max(0, browseView.contentSize.height - browseView.bounds.height + inset.top + inset.bottom)
@@ -254,18 +332,24 @@ class SearchController: ViewController {
         return max(0, browseView.contentOffset.y + browseView.adjustedContentInset.top)
     }
 
-    private func updateControlsHeight() {
-        let width = SearchReadingColumn.width(in: view.safeAreaLayoutGuide.layoutFrame.width)
-        guard width > 0 else { return }
-        // Use one height for both the collection item and the clipped results-mode viewport.
-        let height = ceil(controls.systemLayoutSizeFitting(
-            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
-            withHorizontalFittingPriority: .required,
-            verticalFittingPriority: .fittingSizeLevel,
-        ).height)
-        landing.setControlsHeight(height)
-        if resultsControlsHeight.constant != height { resultsControlsHeight.constant = height }
+    private var resultsOffset: CGFloat {
+        max(0, tableView.contentOffset.y + tableView.adjustedContentInset.top)
     }
+
+    #if targetEnvironment(macCatalyst)
+        private func updateControlsHeight() {
+            let width = SearchReadingColumn.width(in: view.safeAreaLayoutGuide.layoutFrame.width)
+            guard width > 0 else { return }
+            // Use one height for both the collection item and the clipped results-mode viewport.
+            let height = ceil(controls.systemLayoutSizeFitting(
+                CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel,
+            ).height)
+            landing.setControlsHeight(height)
+            if resultsControlsHeight.constant != height { resultsControlsHeight.constant = height }
+        }
+    #endif
 
     func scrollToTop() {
         let scrollView: UIScrollView = browsing ? landing.collectionView : tableView
@@ -275,13 +359,22 @@ class SearchController: ViewController {
 
     func focusSearchField() {
         loadViewIfNeeded()
-        if browsing {
-            pendingBrowseOffset = nil
-            let browseView = landing.collectionView
-            browseView.setContentOffset(CGPoint(x: 0, y: -browseView.adjustedContentInset.top), animated: false)
-            browseView.layoutIfNeeded()
-        }
-        searchBar.searchTextField.becomeFirstResponder()
+        #if targetEnvironment(macCatalyst)
+            if browsing {
+                pendingBrowseOffset = nil
+                let browseView = landing.collectionView
+                browseView.setContentOffset(CGPoint(x: 0, y: -browseView.adjustedContentInset.top), animated: false)
+                browseView.layoutIfNeeded()
+            }
+            searchBar.searchTextField.becomeFirstResponder()
+        #else
+            if !searchController.isActive {
+                searchController.isActive = true
+            }
+            DispatchQueue.main.async { [weak self] in
+                self?.searchBar.searchTextField.becomeFirstResponder()
+            }
+        #endif
     }
 
     func refreshContent() {
@@ -307,20 +400,50 @@ class SearchController: ViewController {
     }
 
     private func resumeSearch() {
-        guard !visible || restoreFocus else { return }
-        visible = true
-        render(position: results?.position)
-        if restoreFocus, view.window != nil {
-            view.layoutIfNeeded()
-            let browseView = landing.collectionView
-            browseView.layoutIfNeeded()
-            if searchBar.window == nil || !browseView.bounds.intersects(searchBar.convert(searchBar.bounds, to: browseView)) {
-                browseView.setContentOffset(CGPoint(x: 0, y: -browseView.adjustedContentInset.top), animated: false)
+        #if targetEnvironment(macCatalyst)
+            guard !visible || restoreFocus else { return }
+            visible = true
+            render(position: results?.position)
+            if restoreFocus, view.window != nil {
+                view.layoutIfNeeded()
+                let browseView = landing.collectionView
                 browseView.layoutIfNeeded()
+                if searchBar.window == nil || !browseView.bounds.intersects(searchBar.convert(searchBar.bounds, to: browseView)) {
+                    browseView.setContentOffset(CGPoint(x: 0, y: -browseView.adjustedContentInset.top), animated: false)
+                    browseView.layoutIfNeeded()
+                }
+                restoreFocus = !searchBar.searchTextField.becomeFirstResponder()
             }
-            restoreFocus = !searchBar.searchTextField.becomeFirstResponder()
-        }
-        resumePending()
+            resumePending()
+        #else
+            guard !visible || restoreFocus || restoringSearch else { return }
+            visible = true
+            render(position: results?.position)
+            if view.window != nil {
+                if restoringSearch {
+                    if let draft = pendingRestoreDraft, searchBar.text != draft {
+                        searchBar.text = draft
+                    }
+                    if !searchController.isActive {
+                        searchController.isActive = true
+                    } else {
+                        restoringSearch = false
+                        pendingRestoreDraft = nil
+                        updateScopes()
+                        if restoreFocus {
+                            restoreFocus = !searchBar.searchTextField.becomeFirstResponder()
+                        }
+                    }
+                } else if restoreFocus {
+                    if !searchController.isActive {
+                        searchController.isActive = true
+                    } else {
+                        restoreFocus = !searchBar.searchTextField.becomeFirstResponder()
+                    }
+                }
+            }
+            resumePending()
+        #endif
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -356,6 +479,14 @@ class SearchController: ViewController {
         restoreFocus = snapshot.wasFocused
         pendingBrowseOffset = snapshot.browseOffset
         visible = false
+        #if !targetEnvironment(macCatalyst)
+            let needsActiveSearch = !snapshot.draft.isEmpty || snapshot.results != nil || snapshot.wasFocused
+            restoringSearch = needsActiveSearch
+            pendingRestoreDraft = needsActiveSearch ? snapshot.draft : nil
+            if !needsActiveSearch, searchController.isActive {
+                searchController.isActive = false
+            }
+        #endif
         render(position: results?.position)
     }
 
@@ -365,7 +496,7 @@ class SearchController: ViewController {
 
     private func rememberPosition() {
         guard results != nil, isViewLoaded else { return }
-        results?.position = tableView.contentOffset.y
+        results?.position = resultsOffset
         if isSubmitted { submitted = results }
     }
 
@@ -479,7 +610,7 @@ class SearchController: ViewController {
                 self.results?.notes.applyLocal(localResult.notes)
             }
             if self.isSubmitted { self.submitted = self.results }
-            self.render(position: self.tableView.contentOffset.y)
+            self.render(position: self.resultsOffset)
             self.rememberPosition()
         })
     }
@@ -521,28 +652,52 @@ class SearchController: ViewController {
     }
 
     @objc private func cancelEditing() {
-        rememberPosition()
-        stopRequests()
-        composing = false
-        isSubmitted = submitted != nil
-        results = submitted
-        searchBar.text = submitted?.query
-        searchBar.resignFirstResponder()
-        render(position: results?.position ?? 0)
-        resumePending()
+        #if targetEnvironment(macCatalyst)
+            rememberPosition()
+            stopRequests()
+            composing = false
+            isSubmitted = submitted != nil
+            results = submitted
+            searchBar.text = submitted?.query
+            searchBar.resignFirstResponder()
+            render(position: results?.position ?? 0)
+            resumePending()
+        #else
+            clearSearchToDiscover()
+            if searchController.isActive {
+                searchController.isActive = false
+            }
+        #endif
     }
+
+    #if !targetEnvironment(macCatalyst)
+        private func clearSearchToDiscover() {
+            stopRequests()
+            composing = false
+            restoreFocus = false
+            restoringSearch = false
+            pendingRestoreDraft = nil
+            isSubmitted = false
+            submitted = nil
+            results = nil
+            searchBar.text = nil
+            render(resetPosition: true)
+        }
+    #endif
 
     override var keyCommands: [UIKeyCommand]? {
         guard searchBar.searchTextField.isFirstResponder else { return nil }
         return [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(cancelEditing))]
     }
 
-    @objc private func scopeChanged() {
-        guard scopes.indices.contains(scopeBar.selectedSegmentIndex) else { return }
-        results?.scope = scopes[scopeBar.selectedSegmentIndex]
-        render(resetPosition: true)
-        rememberPosition()
-    }
+    #if targetEnvironment(macCatalyst)
+        @objc private func scopeChanged() {
+            guard scopes.indices.contains(scopeBar.selectedSegmentIndex) else { return }
+            results?.scope = scopes[scopeBar.selectedSegmentIndex]
+            render(resetPosition: true)
+            rememberPosition()
+        }
+    #endif
 
     private func requestOnline(_ kind: SearchResults.Kind) {
         guard visible, !composing, searchBar.searchTextField.markedTextRange == nil,
@@ -612,10 +767,10 @@ class SearchController: ViewController {
             }
             self.results?[kind] = updated
             if self.isSubmitted { self.submitted = self.results }
-            self.render(position: self.tableView.contentOffset.y)
+            self.render(position: self.resultsOffset)
             self.rememberPosition()
         })
-        render(position: tableView.contentOffset.y)
+        render(position: resultsOffset)
     }
 
     private static func fetchLocalHandleUsers(
@@ -656,24 +811,36 @@ class SearchController: ViewController {
         let browseView = landing.collectionView
         if !shouldBrowse, browsing {
             if pendingBrowseOffset == nil { pendingBrowseOffset = browseOffset }
-            browseView.setContentOffset(CGPoint(x: 0, y: -browseView.adjustedContentInset.top), animated: false)
+            #if targetEnvironment(macCatalyst)
+                browseView.setContentOffset(CGPoint(x: 0, y: -browseView.adjustedContentInset.top), animated: false)
+            #endif
         }
         browsing = shouldBrowse
-        // Keep the search field in the same cell while editing, but leave the rest of the
-        // viewport to the results table. In browse mode that cell scrolls with Discover.
-        browseView.isScrollEnabled = browsing
-        browseView.scrollsToTop = browsing
-        if browsing {
-            NSLayoutConstraint.deactivate([resultsControlsHeight, resultsKeyboardLimit, resultsTop])
-            NSLayoutConstraint.activate([browseBottom, hiddenResultsTop])
-        } else {
-            NSLayoutConstraint.deactivate([browseBottom, hiddenResultsTop])
-            NSLayoutConstraint.activate([resultsControlsHeight, resultsKeyboardLimit, resultsTop])
-        }
+        #if targetEnvironment(macCatalyst)
+            // Keep the search field in the same cell while editing, but leave the rest of the
+            // viewport to the results table. In browse mode that cell scrolls with Discover.
+            browseView.isScrollEnabled = browsing
+            browseView.scrollsToTop = browsing
+            if browsing {
+                NSLayoutConstraint.deactivate([resultsControlsHeight, resultsKeyboardLimit, resultsTop])
+                NSLayoutConstraint.activate([browseBottom, hiddenResultsTop])
+            } else {
+                NSLayoutConstraint.deactivate([browseBottom, hiddenResultsTop])
+                NSLayoutConstraint.activate([resultsControlsHeight, resultsKeyboardLimit, resultsTop])
+            }
+        #else
+            browseView.isHidden = !browsing
+            browseView.scrollsToTop = browsing
+            let activeScrollView: UIScrollView = browsing ? browseView : tableView
+            setContentScrollView(activeScrollView, for: .top)
+            setContentScrollView(activeScrollView, for: .bottom)
+        #endif
         tableView.isHidden = browsing
         tableView.scrollsToTop = !browsing
         updateScopes()
-        updateControlsHeight()
+        #if targetEnvironment(macCatalyst)
+            updateControlsHeight()
+        #endif
         if browsing {
             if visible { landing.loadIfNeeded(source: source) }
             view.setNeedsLayout()
@@ -684,9 +851,19 @@ class SearchController: ViewController {
         if let target = resetPosition ? 0 : position {
             view.layoutIfNeeded()
             tableView.layoutIfNeeded()
-            let maximum = max(0, tableView.contentSize.height - tableView.bounds.height)
-            tableView.setContentOffset(CGPoint(x: 0, y: min(max(target, 0), maximum)), animated: false)
+            applyResultsOffset(target)
         }
+    }
+
+    private func applyResultsOffset(_ target: CGFloat) {
+        let topInset = tableView.adjustedContentInset.top
+        let bottomInset = tableView.adjustedContentInset.bottom
+        let maximum = max(0, tableView.contentSize.height - tableView.bounds.height + topInset + bottomInset)
+        let clamped = min(max(target, 0), maximum)
+        tableView.setContentOffset(CGPoint(x: 0, y: clamped - topInset), animated: false)
+        #if !targetEnvironment(macCatalyst)
+            lastTableTopInset = topInset
+        #endif
     }
 
     private func updateScopes() {
@@ -697,15 +874,32 @@ class SearchController: ViewController {
         let options: [SearchResults.Kind?] = !composing && results != nil && available.count > 1
             ? [nil] + available.map(Optional.some) : []
         if let scope = results?.scope, !available.contains(scope) { results?.scope = nil }
-        if options != scopes {
-            scopes = options
-            scopeBar.removeAllSegments()
-            for (index, scope) in scopes.enumerated() {
-                scopeBar.insertSegment(withTitle: scope?.title ?? NSLocalizedString("All", comment: "Search scope for all results"), at: index, animated: false)
+        let selectedIndex = options.firstIndex(of: results?.scope) ?? 0
+        #if targetEnvironment(macCatalyst)
+            if options != scopes {
+                scopes = options
+                scopeBar.removeAllSegments()
+                for (index, scope) in scopes.enumerated() {
+                    scopeBar.insertSegment(withTitle: scope?.title ?? NSLocalizedString("All", comment: "Search scope for all results"), at: index, animated: false)
+                }
             }
-        }
-        scopeBar.isHidden = options.isEmpty
-        scopeBar.selectedSegmentIndex = options.firstIndex(of: results?.scope) ?? 0
+            scopeBar.isHidden = options.isEmpty
+            scopeBar.selectedSegmentIndex = selectedIndex
+        #else
+            let showsScope = !options.isEmpty && searchController.isActive
+            if options != scopes {
+                scopes = options
+                let titles = scopes.map { $0?.title ?? NSLocalizedString("All", comment: "Search scope for all results") }
+                searchBar.scopeButtonTitles = titles.isEmpty ? nil : titles
+            }
+            if searchBar.showsScopeBar != showsScope {
+                searchBar.showsScopeBar = showsScope
+                navigationController?.navigationBar.setNeedsLayout()
+            }
+            if !options.isEmpty, searchBar.selectedScopeButtonIndex != selectedIndex {
+                searchBar.selectedScopeButtonIndex = selectedIndex
+            }
+        #endif
     }
 
     private func resultSections(_ results: SearchResults) -> [Section] {
@@ -794,19 +988,70 @@ class SearchController: ViewController {
 
 extension SearchController: LLNavControllerAttachable {
     func collapsesRootNavigationBar() -> Bool { true }
+    #if !targetEnvironment(macCatalyst)
+        func usesNativeNavigationBar() -> Bool { true }
+    #endif
 }
 
 extension SearchController: UISearchBarDelegate {
-    func searchBarTextDidBeginEditing(_ searchBar: UISearchBar) { searchBar.setShowsCancelButton(true, animated: true) }
-    func searchBarTextDidEndEditing(_ searchBar: UISearchBar) {
-        searchBar.setShowsCancelButton(false, animated: true)
-        if pendingBrowseOffset != nil { view.setNeedsLayout() }
-        if composing, searchBar.searchTextField.markedTextRange == nil { editingChanged() }
-    }
+    #if targetEnvironment(macCatalyst)
+        func searchBarTextDidBeginEditing(_ searchBar: UISearchBar) { searchBar.setShowsCancelButton(true, animated: true) }
+        func searchBarTextDidEndEditing(_ searchBar: UISearchBar) {
+            searchBar.setShowsCancelButton(false, animated: true)
+            if pendingBrowseOffset != nil { view.setNeedsLayout() }
+            if composing, searchBar.searchTextField.markedTextRange == nil { editingChanged() }
+        }
+        func searchBarCancelButtonClicked(_: UISearchBar) { cancelEditing() }
+    #else
+        func searchBarTextDidEndEditing(_ searchBar: UISearchBar) {
+            if pendingBrowseOffset != nil { view.setNeedsLayout() }
+            if composing, searchBar.searchTextField.markedTextRange == nil { editingChanged() }
+        }
+        func searchBarCancelButtonClicked(_: UISearchBar) { clearSearchToDiscover() }
+        func searchBar(_: UISearchBar, selectedScopeButtonIndexDidChange selectedScope: Int) {
+            guard scopes.indices.contains(selectedScope) else { return }
+            results?.scope = scopes[selectedScope]
+            render(resetPosition: true)
+            rememberPosition()
+        }
+    #endif
     func searchBar(_: UISearchBar, textDidChange _: String) { editingChanged() }
     func searchBarSearchButtonClicked(_: UISearchBar) { submit() }
-    func searchBarCancelButtonClicked(_: UISearchBar) { cancelEditing() }
 }
+
+#if !targetEnvironment(macCatalyst)
+    extension SearchController: UISearchControllerDelegate {
+        func willPresentSearchController(_: UISearchController) {
+            updateScopes()
+        }
+
+        func didPresentSearchController(_: UISearchController) {
+            if let draft = pendingRestoreDraft, searchBar.text != draft {
+                searchBar.text = draft
+            }
+            let wasRestoring = restoringSearch
+            restoringSearch = false
+            pendingRestoreDraft = nil
+            updateScopes()
+            if restoreFocus {
+                restoreFocus = !searchBar.searchTextField.becomeFirstResponder()
+            } else if wasRestoring, isSubmitted {
+                searchBar.resignFirstResponder()
+            }
+        }
+
+        func willDismissSearchController(_: UISearchController) {
+            guard !restoringSearch else { return }
+            clearSearchToDiscover()
+        }
+
+        func didDismissSearchController(_: UISearchController) {
+            updateScopes()
+            navigationController?.view.setNeedsLayout()
+            view.setNeedsLayout()
+        }
+    }
+#endif
 
 extension SearchController: UITableViewDataSource, UITableViewDelegate {
     func numberOfSections(in _: UITableView) -> Int { sections.count }
@@ -933,6 +1178,24 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
             break
         }
     }
+
+    #if !targetEnvironment(macCatalyst)
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            guard scrollView === tableView, !browsing, scrollView.isDragging || scrollView.isDecelerating else { return }
+            results?.position = resultsOffset
+            if isSubmitted { submitted = results }
+        }
+
+        func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) {
+            guard scrollView === tableView else { return }
+            let newTop = scrollView.adjustedContentInset.top
+            let oldTop = lastTableTopInset
+            lastTableTopInset = newTop
+            guard !browsing, oldTop != newTop, !scrollView.isDragging, !scrollView.isDecelerating else { return }
+            let logicalOffset = results?.position ?? (oldTop > 0 ? max(0, scrollView.contentOffset.y + oldTop) : 0)
+            applyResultsOffset(logicalOffset)
+        }
+    #endif
 }
 
 private final class SearchSurface: UIView, KeepsKeyboardOnTap {

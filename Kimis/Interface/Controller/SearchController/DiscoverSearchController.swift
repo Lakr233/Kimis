@@ -43,7 +43,8 @@ final class SearchDiscoverLanding: NSObject {
         }
     }
 
-    private let controls: UIView
+    private let controls: UIView?
+    private let activeSections: [Section]
     private var controlsHeight: CGFloat = 56
     var onSelect: ((ControllerRouting.RoutingTag, String) -> Void)?
     var onUpdate: (() -> Void)?
@@ -87,8 +88,8 @@ final class SearchDiscoverLanding: NSObject {
 
     private(set) lazy var collectionView: UICollectionView = {
         let layout = UICollectionViewCompositionalLayout { [weak self] index, environment in
-            // The controls and both browse sections always exist, in this order.
-            guard let self, let sectionID = Section(rawValue: index) else { return nil }
+            guard let self, self.activeSections.indices.contains(index) else { return nil }
+            let sectionID = self.activeSections[index]
             #if targetEnvironment(macCatalyst)
                 let sideInset = SearchReadingColumn.horizontalInset(in: environment.container.effectiveContentSize.width)
             #else
@@ -123,19 +124,22 @@ final class SearchDiscoverLanding: NSObject {
         return collectionView
     }()
 
-    init(controls: UIView) {
+    init(controls: UIView? = nil) {
         self.controls = controls
+        activeSections = controls != nil ? [.controls, .trending, .popularUsers] : [.trending, .popularUsers]
         super.init()
         var snapshot = NSDiffableDataSourceSnapshot<Section, Item>()
-        snapshot.appendSections(Section.allCases)
-        snapshot.appendItems([.controls], toSection: .controls)
+        snapshot.appendSections(activeSections)
+        if controls != nil {
+            snapshot.appendItems([.controls], toSection: .controls)
+        }
         snapshot.appendItems([.status(.trending)], toSection: .trending)
         snapshot.appendItems([.status(.popularUsers)], toSection: .popularUsers)
         dataSource.apply(snapshot, animatingDifferences: false)
     }
 
     func setControlsHeight(_ height: CGFloat) {
-        guard controlsHeight != height else { return }
+        guard controls != nil, controlsHeight != height else { return }
         controlsHeight = height
         collectionView.collectionViewLayout.invalidateLayout()
     }
@@ -222,6 +226,7 @@ final class SearchDiscoverLanding: NSObject {
         let cell: DiscoverCollectionCell
         switch item {
         case .controls:
+            guard let controls else { return nil }
             return collectionView.dequeueConfiguredReusableCell(using: controlsRegistration, for: indexPath, item: controls)
         case let .topic(tag):
             guard let topic = topics[tag] else { return nil }
