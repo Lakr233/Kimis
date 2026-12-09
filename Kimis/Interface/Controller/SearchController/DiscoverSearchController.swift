@@ -270,8 +270,9 @@ private extension SearchDiscoverLanding {
                 let leading = controls.leadingAnchor.constraint(equalTo: contentView.leadingAnchor)
                 let trailing = controls.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
             #else
-                let leading = controls.leadingAnchor.constraint(equalTo: contentView.readableContentGuide.leadingAnchor, constant: 8)
-                let trailing = controls.trailingAnchor.constraint(equalTo: contentView.readableContentGuide.trailingAnchor, constant: -8)
+                let column = SearchReadingColumn.addGuide(to: contentView)
+                let leading = controls.leadingAnchor.constraint(equalTo: column.leadingAnchor)
+                let trailing = controls.trailingAnchor.constraint(equalTo: column.trailingAnchor)
             #endif
             NSLayoutConstraint.activate([
                 controls.topAnchor.constraint(equalTo: contentView.topAnchor),

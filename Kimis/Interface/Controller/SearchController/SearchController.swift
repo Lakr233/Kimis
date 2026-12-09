@@ -4,11 +4,16 @@ import Source
 import UIKit
 
 class SearchController: ViewController {
+    private static let localDebounceNanoseconds: UInt64 = 80_000_000
+    private static let localUserLimit = 30
+    private static let localNoteLimit = 30
+    private static let onlinePageLimit = 20
+
     private enum Row {
         case hit(SearchResults.Kind, SearchHit)
-        case action(String, () -> Void)
+        case action(title: String, icon: String?, accessibilityID: String?, run: () -> Void)
         case message(String)
-        case loading
+        case loading(String)
     }
 
     private struct Section {
@@ -48,9 +53,8 @@ class SearchController: ViewController {
     private var composing = false
     private var restoreFocus = false
     private var debounce: Task<Void, Never>?
-    private var spinnerDelay: Task<Void, Never>?
-    private var showSpinner = false
-    private var jobs: [SearchResults.Kind: (UUID, Task<Void, Never>)] = [:]
+    private var localJob: (UUID, Task<Void, Never>)?
+    private var onlineJobs: [SearchResults.Kind: (UUID, Task<Void, Never>)] = [:]
 
     init(serviceForSource: @escaping (Source) -> SearchResultsService = SearchResultsService.init(source:)) {
         self.serviceForSource = serviceForSource
@@ -68,8 +72,8 @@ class SearchController: ViewController {
 
     deinit {
         debounce?.cancel()
-        spinnerDelay?.cancel()
-        jobs.values.forEach { $0.1.cancel() }
+        localJob?.1.cancel()
+        onlineJobs.values.forEach { $0.1.cancel() }
     }
 
     override func loadView() {
@@ -144,6 +148,7 @@ class SearchController: ViewController {
         tableView.sectionHeaderTopPadding = 8
         tableView.separatorStyle = .none
         tableView.register(SearchResultCell.self, forCellReuseIdentifier: SearchResultCell.reuseIdentifier)
+        tableView.register(SearchSectionHeaderView.self, forHeaderFooterViewReuseIdentifier: SearchSectionHeaderView.reuseIdentifier)
         tableView.dataSource = self
         tableView.delegate = self
         let browseView = landing.collectionView
@@ -177,19 +182,16 @@ class SearchController: ViewController {
         resultsControlsHeight = browseView.heightAnchor.constraint(equalToConstant: 56)
         // In very short windows, fit the controls viewport above the keyboard even if it's clipped.
         resultsControlsHeight.priority = .init(999)
+        // Constrain row content, not the scrolling surface, so the scroll indicator hugs the edge and gutters scroll too.
+        tableView.insetsContentViewsToSafeArea = false
         #if targetEnvironment(macCatalyst)
-            // Constrain row content, not the scrolling surface, so the gutters scroll too.
-            let resultsGuide = view.safeAreaLayoutGuide
-            tableView.insetsContentViewsToSafeArea = false
             tableView.addGestureRecognizer(SearchGutterTap(target: nil, action: nil))
-        #else
-            let resultsGuide = view.readableContentGuide
         #endif
         NSLayoutConstraint.activate([
             searchBar.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             browseBottom,
-            tableView.leadingAnchor.constraint(equalTo: resultsGuide.leadingAnchor),
-            tableView.trailingAnchor.constraint(equalTo: resultsGuide.trailingAnchor),
+            tableView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             tableView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
             browseView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             browseView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
@@ -253,11 +255,7 @@ class SearchController: ViewController {
     }
 
     private func updateControlsHeight() {
-        #if targetEnvironment(macCatalyst)
-            let width = SearchReadingColumn.width(in: view.safeAreaLayoutGuide.layoutFrame.width)
-        #else
-            let width = view.readableContentGuide.layoutFrame.width - 16
-        #endif
+        let width = SearchReadingColumn.width(in: view.safeAreaLayoutGuide.layoutFrame.width)
         guard width > 0 else { return }
         // Use one height for both the collection item and the clipped results-mode viewport.
         let height = ceil(controls.systemLayoutSizeFitting(
@@ -291,11 +289,15 @@ class SearchController: ViewController {
             landing.refresh(source: source)
         } else if !composing, let current = results {
             stopRequests()
-            results = SearchResults(query: current.query)
-            results?.scope = current.scope
-            if isSubmitted { submitted = results }
+            var refreshed = SearchResults(query: current.query)
+            refreshed.scope = current.scope
+            results = refreshed
+            if isSubmitted { submitted = refreshed }
             render(resetPosition: true)
-            resumePending()
+            startLocalSearch()
+            if isSubmitted {
+                startOnlinePages()
+            }
         }
     }
 
@@ -370,11 +372,17 @@ class SearchController: ViewController {
     private func stopRequests() {
         debounce?.cancel()
         debounce = nil
-        spinnerDelay?.cancel()
-        spinnerDelay = nil
-        showSpinner = false
-        jobs.values.forEach { $0.1.cancel() }
-        jobs.removeAll()
+        localJob?.1.cancel()
+        localJob = nil
+        onlineJobs.values.forEach { $0.1.cancel() }
+        onlineJobs.removeAll()
+        if var current = results {
+            for kind in current.kinds where current[kind].onlineStatus == .loading {
+                current[kind].onlineStatus = .idle
+            }
+            results = current
+            if isSubmitted { submitted = current }
+        }
     }
 
     @objc private func editingChanged() {
@@ -403,33 +411,84 @@ class SearchController: ViewController {
         if !wasComposing { rememberPosition() }
         stopRequests()
         isSubmitted = false
-        results = query.isEmpty ? nil : SearchResults(query: query)
+        if query.isEmpty {
+            results = nil
+            submitted = nil
+        } else {
+            results = SearchResults(query: query)
+        }
         render(resetPosition: true)
         resumePending()
     }
 
     private func resumePending() {
-        guard visible, !composing, let results, !deferRemoteLookup(results) else { return }
+        guard visible, !composing, let results else { return }
+        let needsLocal = results.kinds.contains { results[$0].localStatus == .pending }
         if isSubmitted {
-            startInitialPages()
-        } else if results.kinds.contains(where: { results[$0].status == .pending }) {
-            debounce?.cancel()
-            debounce = Task { [weak self] in
-                do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
-                guard let self, self.searchBar.searchTextField.markedTextRange == nil else { return }
-                self.debounce = nil
-                self.startInitialPages()
-            }
+            if needsLocal { startLocalSearch() }
+            startOnlinePages()
+        } else if needsLocal {
+            scheduleLocalSearch()
         }
     }
 
-    private func deferRemoteLookup(_ results: SearchResults) -> Bool {
-        !isSubmitted && results.handle?.isRemote(from: source?.host.host) == true
+    private func scheduleLocalSearch() {
+        debounce?.cancel()
+        debounce = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: Self.localDebounceNanoseconds) } catch { return }
+            guard let self, self.searchBar.searchTextField.markedTextRange == nil else { return }
+            self.debounce = nil
+            self.startLocalSearch()
+        }
     }
 
-    private func startInitialPages() {
+    private func startLocalSearch() {
+        guard visible, !composing, searchBar.searchTextField.markedTextRange == nil,
+              let initial = results, initial.query == normalizedText,
+              let source, source === Account.shared.source, localJob == nil
+        else { return }
+        let requestID = UUID()
+        let sourceID = source.id
+        let receiptID = source.receiptId
+        let host = source.host
+        let service = serviceForSource(source)
+        let userLimit = initial.hashtag == nil ? Self.localUserLimit : 0
+        let noteLimit = initial.handle == nil ? Self.localNoteLimit : 0
+        localJob = (requestID, Task { [weak self] in
+            guard Account.shared.source?.id == sourceID else { return }
+            let localResult: LocalSearchResult?
+            do {
+                try Task.checkCancellation()
+                localResult = try await service.local(initial.query, userLimit, noteLimit)
+            } catch {
+                localResult = nil
+            }
+            guard let self, !Task.isCancelled, self.localJob?.0 == requestID else { return }
+            self.localJob = nil
+            guard let localResult,
+                  self.visible, self.viewIfLoaded?.window != nil,
+                  self.searchBar.searchTextField.markedTextRange == nil,
+                  self.normalizedText == initial.query, self.results?.query == initial.query,
+                  let current = Account.shared.source, current.id == sourceID,
+                  current.receiptId == receiptID, current.host == host
+            else { return }
+            if initial.hashtag == nil {
+                self.results?.users.applyLocal(localResult.users)
+            }
+            if initial.handle == nil {
+                self.results?.notes.applyLocal(localResult.notes)
+            }
+            if self.isSubmitted { self.submitted = self.results }
+            self.render(position: self.tableView.contentOffset.y)
+            self.rememberPosition()
+        })
+    }
+
+    private func startOnlinePages() {
         guard let results else { return }
-        for kind in results.kinds where results[kind].status == .pending { request(kind) }
+        for kind in results.kinds where results[kind].onlineStatus == .idle || results[kind].onlineStatus == .failed {
+            requestOnline(kind)
+        }
     }
 
     private func submit() {
@@ -438,24 +497,27 @@ class SearchController: ViewController {
         let query = normalizedText
         let wasSubmitted = isSubmitted
         rememberPosition()
-        stopRequests()
+        debounce?.cancel()
+        debounce = nil
         searchBar.text = query
+
         if !wasSubmitted, submitted?.query == query {
+            stopRequests()
             results = submitted
         } else if results?.query != query {
+            stopRequests()
             results = SearchResults(query: query)
         }
         isSubmitted = true
         submitted = results
         searchBar.resignFirstResponder()
-        render(position: results?.position)
-        startInitialPages()
-        // Continue the already fetched previews without replaying their first page.
-        if !wasSubmitted, results?.position == 0, let results {
-            for kind in results.kinds where results[kind].status == .ready && results[kind].hasMore {
-                request(kind)
-            }
+
+        // Ensure local search runs immediately if user hit Return before the 80ms debounce fired.
+        if let current = results, current.kinds.contains(where: { current[$0].localStatus == .pending }), localJob == nil {
+            startLocalSearch()
         }
+        startOnlinePages()
+        render(position: results?.position)
     }
 
     @objc private func cancelEditing() {
@@ -482,70 +544,111 @@ class SearchController: ViewController {
         rememberPosition()
     }
 
-    private func request(_ kind: SearchResults.Kind) {
+    private func requestOnline(_ kind: SearchResults.Kind) {
         guard visible, !composing, searchBar.searchTextField.markedTextRange == nil,
-              let initial = results, initial.query == normalizedText, !deferRemoteLookup(initial),
-              let source, source === Account.shared.source, jobs[kind] == nil
+              let initial = results, initial.query == normalizedText,
+              let source, source === Account.shared.source, onlineJobs[kind] == nil
         else { return }
         let group = initial[kind]
-        let limit = isSubmitted ? 20 : kind.previewLimit
+        let limit = Self.onlinePageLimit
+        let isExactOnly = kind == .users && initial.handle?.host != nil
         let requestID = UUID()
         let sourceID = source.id
         let receiptID = source.receiptId
         let host = source.host
         let service = serviceForSource(source)
-        jobs[kind] = (requestID, Task { [weak self] in
+
+        if group.onlineStatus != .ready {
+            results?[kind].onlineStatus = .loading
+            if isSubmitted { submitted = results }
+        }
+
+        onlineJobs[kind] = (requestID, Task { [weak self] in
             guard Account.shared.source?.id == sourceID else { return }
             let next: Result<[SearchHit], Error>
             do {
                 try Task.checkCancellation()
                 switch kind {
                 case .notes:
-                    next = .success(try await service.notes(initial.query, limit, group.noteCursor))
+                    if let hashtag = initial.hashtag {
+                        next = .success(try await service.notesByTag(hashtag.tag, limit, group.noteCursor))
+                    } else {
+                        next = .success(try await service.notes(initial.query, limit, group.noteCursor))
+                    }
                 case .users:
                     if let handle = initial.handle {
-                        next = .success(try await service.exactUser(handle.username, handle.host))
+                        if let handleHost = handle.host {
+                            next = .success(try await service.exactUser(handle.username, handleHost))
+                        } else if group.userOffset == 0 {
+                            next = try await Self.fetchLocalHandleUsers(
+                                username: handle.username,
+                                limit: limit,
+                                service: service
+                            )
+                        } else {
+                            next = .success(try await service.users(handle.username, limit, group.userOffset))
+                        }
                     } else {
                         next = .success(try await service.users(initial.query, limit, group.userOffset))
                     }
                 }
-            } catch { next = .failure(error) }
-            guard let self, !Task.isCancelled, self.jobs[kind]?.0 == requestID else { return }
-            self.jobs[kind] = nil
+            } catch {
+                next = .failure(error)
+            }
+            guard let self, !Task.isCancelled, self.onlineJobs[kind]?.0 == requestID else { return }
+            self.onlineJobs[kind] = nil
             guard self.visible, self.viewIfLoaded?.window != nil,
                   self.searchBar.searchTextField.markedTextRange == nil,
                   self.normalizedText == initial.query, self.results?.query == initial.query,
                   let current = Account.shared.source, current.id == sourceID,
                   current.receiptId == receiptID, current.host == host
             else { return }
-            var updated = group
+            guard var updated = self.results?[kind] else { return }
             switch next {
             case let .success(page):
-                updated.append(page, kind: kind, limit: limit, exact: initial.handle != nil)
+                updated.mergeOnline(page, kind: kind, limit: limit, exact: isExactOnly)
             case let .failure(error):
-                updated.status = (error as? SearchRequestError) == .unsupported ? .unsupported : .failed
+                updated.onlineStatus = (error as? SearchRequestError) == .unsupported ? .unsupported : .failed
             }
             self.results?[kind] = updated
-            if self.jobs.isEmpty { self.stopSpinner() }
+            if self.isSubmitted { self.submitted = self.results }
             self.render(position: self.tableView.contentOffset.y)
             self.rememberPosition()
         })
-        if spinnerDelay == nil, !showSpinner {
-            spinnerDelay = Task { [weak self] in
-                do { try await Task.sleep(nanoseconds: 180_000_000) } catch { return }
-                guard let self, !self.jobs.isEmpty else { return }
-                self.spinnerDelay = nil
-                self.showSpinner = true
-                self.render(position: self.tableView.contentOffset.y)
-            }
-        }
-        if group.status != .pending { render(position: tableView.contentOffset.y) }
+        render(position: tableView.contentOffset.y)
     }
 
-    private func stopSpinner() {
-        spinnerDelay?.cancel()
-        spinnerDelay = nil
-        showSpinner = false
+    private static func fetchLocalHandleUsers(
+        username: String,
+        limit: Int,
+        service: SearchResultsService
+    ) async throws -> Result<[SearchHit], Error> {
+        async let exactOutcome: Result<[SearchHit], Error> = {
+            do { return .success(try await service.exactUser(username, nil)) }
+            catch { return .failure(error) }
+        }()
+        async let listOutcome: Result<[SearchHit], Error> = {
+            do { return .success(try await service.users(username, limit, 0)) }
+            catch { return .failure(error) }
+        }()
+        let exact = await exactOutcome
+        let list = await listOutcome
+        try Task.checkCancellation()
+        switch (exact, list) {
+        case let (.success(exactHits), .success(listHits)):
+            return .success(SearchHit.merge(existing: exactHits, incoming: listHits, preferIncomingMetadata: false).hits)
+        case let (.success(exactHits), .failure):
+            return .success(exactHits)
+        case let (.failure, .success(listHits)):
+            return .success(listHits)
+        case let (.failure(exactError), .failure(listError)):
+            if (exactError as? SearchRequestError) == .unsupported,
+               (listError as? SearchRequestError) == .unsupported
+            {
+                return .failure(SearchRequestError.unsupported)
+            }
+            return .failure(listError)
+        }
     }
 
     private func render(resetPosition: Bool = false, position: CGFloat? = nil) {
@@ -587,8 +690,11 @@ class SearchController: ViewController {
     }
 
     private func updateScopes() {
-        let available = results?.kinds.filter { results?[$0].status != .unsupported } ?? []
-        let options: [SearchResults.Kind?] = isSubmitted && !composing && available.count > 1
+        let available = results?.kinds.filter { kind in
+            guard let group = results?[kind] else { return false }
+            return group.onlineStatus != .unsupported || !group.hits.isEmpty
+        } ?? []
+        let options: [SearchResults.Kind?] = !composing && results != nil && available.count > 1
             ? [nil] + available.map(Optional.some) : []
         if let scope = results?.scope, !available.contains(scope) { results?.scope = nil }
         if options != scopes {
@@ -603,54 +709,86 @@ class SearchController: ViewController {
     }
 
     private func resultSections(_ results: SearchResults) -> [Section] {
-        if deferRemoteLookup(results) {
-            return [.init(rows: [
-                .message(NSLocalizedString("Submit to look up this account.", comment: "Prompt for exact account lookup in search")),
-                .action(NSLocalizedString("View all results", comment: "Search action to open the full set of results"), { [weak self] in self?.submit() }),
-            ])]
-        }
         var content: [Section] = []
         var notices: [Row] = []
-        let kinds = results.kinds.filter { !isSubmitted || results.scope == nil || results.scope == $0 }
+        let kinds = results.kinds.filter { results.scope == nil || results.scope == $0 }
         let groups = kinds.map { results[$0] }
-        if kinds.contains(where: { jobs[$0] != nil }), showSpinner { notices.append(.loading) }
+
         for kind in kinds {
             let group = results[kind]
-            let hits = isSubmitted ? group.hits : Array(group.hits.prefix(kind.previewLimit))
-            var rows = hits.map { Row.hit(kind, $0) }
-            switch group.status {
-            case .unsupported:
-                let message: String
-                if kind == .notes {
-                    message = NSLocalizedString("This server doesn’t support searching for notes.", comment: "Search message for servers without note search")
-                } else if results.handle != nil {
-                    message = NSLocalizedString("This server doesn’t support exact account lookup.", comment: "Search message for servers without account lookup")
-                } else {
-                    message = NSLocalizedString("This server doesn’t support searching for users. Try an exact @username or @username@host.", comment: "Search message for servers without user search")
+            var rows = group.hits.map { Row.hit(kind, $0) }
+            if isSubmitted, onlineJobs[kind] == nil {
+                switch group.onlineStatus {
+                case .unsupported:
+                    let message = unsupportedMessage(for: kind, results: results)
+                    if rows.isEmpty { notices.append(.message(message)) } else { rows.append(.message(message)) }
+                case .failed:
+                    let failure: [Row] = [
+                        .message(kind == .users
+                            ? NSLocalizedString("User search failed.", comment: "Error shown when searching for users fails")
+                            : NSLocalizedString("Note search failed.", comment: "Error shown when searching for notes fails")),
+                        .action(
+                            title: NSLocalizedString("Retry", comment: "Button to retry loading a failed request"),
+                            icon: "arrow.clockwise",
+                            accessibilityID: nil,
+                            run: { [weak self] in self?.requestOnline(kind) }
+                        ),
+                    ]
+                    if rows.isEmpty { notices += failure } else { rows += failure }
+                case .ready where group.hasMore:
+                    rows.append(.action(
+                        title: NSLocalizedString("Load More", comment: "Footer button to load more Drive files"),
+                        icon: nil,
+                        accessibilityID: nil,
+                        run: { [weak self] in self?.requestOnline(kind) }
+                    ))
+                default:
+                    break
                 }
-                notices.append(.message(message))
-            case .failed where jobs[kind] == nil:
-                let failure: [Row] = [
-                    .message(kind == .users ? NSLocalizedString("User search failed.", comment: "Error shown when searching for users fails") : NSLocalizedString("Note search failed.", comment: "Error shown when searching for notes fails")),
-                    .action(NSLocalizedString("Retry", comment: "Button to retry loading a failed request"), { [weak self] in self?.request(kind) }),
-                ]
-                if hits.isEmpty { notices += failure } else { rows += failure }
-            case .ready where isSubmitted && group.hasMore && jobs[kind] == nil:
-                rows.append(.action(NSLocalizedString("Load More", comment: "Footer button to load more Drive files"), { [weak self] in self?.request(kind) }))
-            default: break
             }
-            if !rows.isEmpty { content.append(Section(title: kind.title, rows: rows)) }
+            if !rows.isEmpty {
+                content.append(Section(title: kind.title, rows: rows))
+            }
         }
-        if groups.contains(where: { $0.status == .ready }),
-           groups.allSatisfy({ $0.hits.isEmpty && $0.status == .ready })
-        {
-            notices.append(.message(NSLocalizedString("No matching results", comment: "Empty search results state")))
+
+        if !isSubmitted {
+            let localDone = groups.allSatisfy { $0.localStatus == .ready }
+            if localDone, groups.allSatisfy({ $0.hits.isEmpty }) {
+                notices.append(.message(NSLocalizedString("No local results", comment: "Empty local search results state before searching online")))
+            }
+            let onlineTitle = String.localizedStringWithFormat(
+                NSLocalizedString("Search online for “%@”", comment: "Action row to search the server for the current query; %@ is the query"),
+                results.query
+            )
+            notices.append(.action(
+                title: onlineTitle,
+                icon: "magnifyingglass",
+                accessibilityID: "search.onlineAction",
+                run: { [weak self] in self?.submit() }
+            ))
+        } else {
+            let loadingAnyOnline = kinds.contains { onlineJobs[$0] != nil }
+            if loadingAnyOnline {
+                notices.append(.loading(NSLocalizedString("Searching online…", comment: "Inline loading row while online search is running")))
+            } else if groups.allSatisfy({ $0.localStatus == .ready && $0.onlineStatus == .ready && $0.hits.isEmpty }) {
+                notices.append(.message(NSLocalizedString("No matching results", comment: "Empty search results state")))
+            }
         }
-        if !isSubmitted, !content.isEmpty || groups.contains(where: { $0.status != .pending }) {
-            notices.append(.action(NSLocalizedString("View all results", comment: "Search action to open the full set of results"), { [weak self] in self?.submit() }))
+
+        if !notices.isEmpty {
+            content.append(Section(title: nil, rows: notices))
         }
-        if !notices.isEmpty { content.append(.init(rows: notices)) }
         return content
+    }
+
+    private func unsupportedMessage(for kind: SearchResults.Kind, results: SearchResults) -> String {
+        if kind == .notes {
+            return NSLocalizedString("This server doesn’t support searching for notes.", comment: "Search message for servers without note search")
+        } else if results.handle?.host != nil {
+            return NSLocalizedString("This server doesn’t support exact account lookup.", comment: "Search message for servers without account lookup")
+        } else {
+            return NSLocalizedString("This server doesn’t support searching for users. Try an exact @username or @username@host.", comment: "Search message for servers without user search")
+        }
     }
 }
 
@@ -674,34 +812,11 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
     func numberOfSections(in _: UITableView) -> Int { sections.count }
     func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int { sections[section].rows.count }
 
-    func tableView(_: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         guard let title = sections[section].title else { return nil }
-        let container = UIView()
-        container.backgroundColor = .systemBackground
-        let label = UILabel()
-        label.text = title
-        label.textColor = .secondaryLabel
-        label.font = .preferredFont(forTextStyle: .footnote)
-        label.adjustsFontForContentSizeCategory = true
-        label.numberOfLines = 0
-        label.accessibilityTraits.insert(.header)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(label)
-        #if targetEnvironment(macCatalyst)
-            let column = SearchReadingColumn.addGuide(to: container)
-            let leading = label.leadingAnchor.constraint(equalTo: column.leadingAnchor)
-            let trailing = label.trailingAnchor.constraint(equalTo: column.trailingAnchor)
-        #else
-            let leading = label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16)
-            let trailing = label.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16)
-        #endif
-        NSLayoutConstraint.activate([
-            label.topAnchor.constraint(equalTo: container.topAnchor, constant: 6),
-            label.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
-            leading,
-            trailing,
-        ])
-        return container
+        let header = tableView.dequeueReusableHeaderFooterView(withIdentifier: SearchSectionHeaderView.reuseIdentifier) as! SearchSectionHeaderView
+        header.configure(title: title)
+        return header
     }
 
     func tableView(_: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
@@ -714,59 +829,93 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
             let cell = tableView.dequeueReusableCell(withIdentifier: SearchResultCell.reuseIdentifier, for: indexPath) as! SearchResultCell
             cell.configure(hit, kind: kind, separator: indexPath.row > 0)
             return cell
-        case let .action(title, _):
-            return actionCell(title)
+        case let .action(title, icon, accessibilityID, _):
+            return actionCell(title, icon: icon, isMessage: false, accessibilityID: accessibilityID)
         case let .message(message):
-            return actionCell(message, isMessage: true)
-        case .loading:
-            let cell = UITableViewCell()
-            cell.selectionStyle = .none
-            cell.isAccessibilityElement = true
-            cell.accessibilityLabel = NSLocalizedString("Searching", comment: "Accessibility label for the search loading state")
-            let spinner = UIActivityIndicatorView(style: .medium)
-            spinner.startAnimating()
-            #if targetEnvironment(macCatalyst)
-                let column = SearchReadingColumn.addGuide(to: cell.contentView)
-                spinner.translatesAutoresizingMaskIntoConstraints = false
-                cell.contentView.addSubview(spinner)
-                NSLayoutConstraint.activate([
-                    spinner.trailingAnchor.constraint(equalTo: column.trailingAnchor),
-                    spinner.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
-                ])
-            #else
-                cell.accessoryView = spinner
-            #endif
-            return cell
+            return actionCell(message, icon: nil, isMessage: true, accessibilityID: nil)
+        case let .loading(title):
+            return loadingCell(title)
         }
     }
 
-    private func actionCell(_ title: String, isMessage: Bool = false) -> UITableViewCell {
+    private func loadingCell(_ title: String) -> UITableViewCell {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         cell.backgroundColor = .systemBackground
-        #if targetEnvironment(macCatalyst)
-            let columnLabel = UILabel()
-            let column = SearchReadingColumn.addGuide(to: cell.contentView)
-            columnLabel.translatesAutoresizingMaskIntoConstraints = false
-            cell.contentView.addSubview(columnLabel)
-            NSLayoutConstraint.activate([
-                columnLabel.leadingAnchor.constraint(equalTo: column.leadingAnchor),
-                columnLabel.trailingAnchor.constraint(equalTo: column.trailingAnchor),
-                columnLabel.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 10),
-                columnLabel.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -10),
-            ])
-            cell.isAccessibilityElement = true
-            cell.accessibilityLabel = title
-            let label: UILabel? = columnLabel
-        #else
-            let label = cell.textLabel
-        #endif
-        label?.text = title
-        label?.numberOfLines = 0
-        label?.font = .preferredFont(forTextStyle: .body)
-        label?.adjustsFontForContentSizeCategory = true
-        label?.textColor = isMessage ? .secondaryLabel : .accent
+        cell.selectionStyle = .none
+        cell.isAccessibilityElement = true
+        cell.accessibilityLabel = title
+        cell.accessibilityIdentifier = "search.loadingOnline"
+
+        let spinner = UIActivityIndicatorView(style: .medium)
+        spinner.startAnimating()
+        spinner.setContentHuggingPriority(.required, for: .horizontal)
+
+        let label = UILabel()
+        label.text = title
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = .secondaryLabel
+        label.numberOfLines = 0
+
+        let stack = UIStackView(arrangedSubviews: [spinner, label])
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(stack)
+
+        let column = SearchReadingColumn.addGuide(to: cell.contentView)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 12),
+            stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -12),
+        ])
+        return cell
+    }
+
+    private func actionCell(_ title: String, icon: String?, isMessage: Bool, accessibilityID: String?) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        cell.backgroundColor = .systemBackground
+        cell.isAccessibilityElement = true
+        cell.accessibilityLabel = title
+        cell.accessibilityIdentifier = accessibilityID
         cell.accessibilityTraits = isMessage ? .staticText : .button
         if isMessage { cell.selectionStyle = .none }
+
+        let label = UILabel()
+        label.text = title
+        label.numberOfLines = 0
+        label.font = .preferredFont(forTextStyle: .body)
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = isMessage ? .secondaryLabel : .accent
+
+        var arranged: [UIView] = []
+        if let icon, !isMessage {
+            let symbolConfig = UIImage.SymbolConfiguration(textStyle: .body)
+            let imageView = UIImageView(image: UIImage(systemName: icon, withConfiguration: symbolConfig))
+            imageView.tintColor = .accent
+            imageView.contentMode = .scaleAspectFit
+            imageView.setContentHuggingPriority(.required, for: .horizontal)
+            imageView.setContentCompressionResistancePriority(.required, for: .horizontal)
+            arranged.append(imageView)
+        }
+        arranged.append(label)
+
+        let stack = UIStackView(arrangedSubviews: arranged)
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(stack)
+
+        let column = SearchReadingColumn.addGuide(to: cell.contentView)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 12),
+            stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -12),
+        ])
         return cell
     }
 
@@ -778,8 +927,10 @@ extension SearchController: UITableViewDataSource, UITableViewDelegate {
             rememberPosition()
             searchBar.resignFirstResponder()
             ControllerRouting.pushing(tag: kind.route, referencer: self, associatedData: hit.id)
-        case let .action(_, run): run()
-        case .message, .loading: break
+        case let .action(_, _, _, run):
+            run()
+        case .message, .loading:
+            break
         }
     }
 }
@@ -790,6 +941,70 @@ private final class SearchSurface: UIView, KeepsKeyboardOnTap {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         windowChanged?(window != nil)
+    }
+}
+
+private final class SearchSectionHeaderView: UITableViewHeaderFooterView {
+    static let reuseIdentifier = "SearchSectionHeaderView"
+
+    private let titleLabel = UILabel()
+
+    override init(reuseIdentifier: String?) {
+        super.init(reuseIdentifier: reuseIdentifier)
+        automaticallyUpdatesBackgroundConfiguration = false
+        var background = UIBackgroundConfiguration.clear()
+        background.backgroundColor = .systemBackground
+        backgroundConfiguration = background
+
+        titleLabel.textColor = .secondaryLabel
+        titleLabel.font = .preferredFont(forTextStyle: .footnote)
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.numberOfLines = 0
+        titleLabel.accessibilityTraits.insert(.header)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(titleLabel)
+
+        let column = SearchReadingColumn.addGuide(to: contentView)
+        NSLayoutConstraint.activate([
+            titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
+            titleLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4),
+            titleLabel.leadingAnchor.constraint(equalTo: column.leadingAnchor),
+            titleLabel.trailingAnchor.constraint(equalTo: column.trailingAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    func configure(title: String) {
+        titleLabel.text = title
+    }
+}
+
+@MainActor
+enum SearchReadingColumn {
+    private static let maximumWidth: CGFloat = 640
+    private static let minimumSideInset: CGFloat = 16
+
+    static func width(in availableWidth: CGFloat) -> CGFloat {
+        min(maximumWidth, max(0, availableWidth - 2 * minimumSideInset))
+    }
+
+    static func horizontalInset(in availableWidth: CGFloat) -> CGFloat {
+        (availableWidth - width(in: availableWidth)) / 2
+    }
+
+    static func addGuide(to view: UIView) -> UILayoutGuide {
+        let guide = UILayoutGuide()
+        view.addLayoutGuide(guide)
+        let fillWidth = guide.widthAnchor.constraint(equalTo: view.widthAnchor, constant: -2 * minimumSideInset)
+        fillWidth.priority = .init(999)
+        NSLayoutConstraint.activate([
+            guide.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            guide.widthAnchor.constraint(lessThanOrEqualToConstant: maximumWidth),
+            fillWidth,
+        ])
+        return guide
     }
 }
 
@@ -807,33 +1022,6 @@ private final class SearchSurface: UIView, KeepsKeyboardOnTap {
             let inset = SearchReadingColumn.horizontalInset(in: view.bounds.width)
             let x = touch.location(in: view).x
             return x < view.bounds.minX + inset || x >= view.bounds.maxX - inset
-        }
-    }
-
-    @MainActor
-    enum SearchReadingColumn {
-        private static let maximumWidth: CGFloat = 640
-        private static let minimumSideInset: CGFloat = 16
-
-        static func width(in availableWidth: CGFloat) -> CGFloat {
-            min(maximumWidth, max(0, availableWidth - 2 * minimumSideInset))
-        }
-
-        static func horizontalInset(in availableWidth: CGFloat) -> CGFloat {
-            (availableWidth - width(in: availableWidth)) / 2
-        }
-
-        static func addGuide(to view: UIView) -> UILayoutGuide {
-            let guide = UILayoutGuide()
-            view.addLayoutGuide(guide)
-            let fillWidth = guide.widthAnchor.constraint(equalTo: view.widthAnchor, constant: -2 * minimumSideInset)
-            fillWidth.priority = .init(999)
-            NSLayoutConstraint.activate([
-                guide.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-                guide.widthAnchor.constraint(lessThanOrEqualToConstant: maximumWidth),
-                fillWidth,
-            ])
-            return guide
         }
     }
 #endif

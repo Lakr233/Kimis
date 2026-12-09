@@ -24,6 +24,7 @@ public class Source: ObservableObject, Identifiable, Equatable {
     public private(set) var req: NetworkWrapper!
 
     let database: Connection
+    let localSearch: LocalSearchIndex
     let spider: Spider
 
     public let properties: Properties
@@ -113,6 +114,9 @@ public class Source: ObservableObject, Identifiable, Equatable {
             .appendingPathComponent("main.db")
         do {
             let database = try Connection(databaseLocation.path)
+            database.busyTimeout = 5
+            _ = try? database.scalar("PRAGMA journal_mode = WAL;")
+            try? database.execute("PRAGMA synchronous = NORMAL;")
             self.database = database
         } catch {
             fatalError(error.localizedDescription)
@@ -128,6 +132,17 @@ public class Source: ObservableObject, Identifiable, Equatable {
             validating: User(userId: "__0xaa55__"),
             updating: nil,
         )
+
+        do {
+            localSearch = try LocalSearchIndex(
+                databaseURL: databaseLocation,
+                writerDB: database,
+                notes: notes,
+                users: users
+            )
+        } catch {
+            fatalError(error.localizedDescription)
+        }
 
         let propertiesLocation = storage
             .appendingPathComponent("properties.list")
@@ -283,6 +298,40 @@ public extension Source {
             if isTextMuted(text: user.name) { return true }
         }
         return false
+    }
+
+    func searchLocal(query: String, userLimit: Int = 30, noteLimit: Int = 30) async throws -> LocalSearchResult {
+        try await localSearch.search(
+            query: query,
+            userLimit: userLimit,
+            noteLimit: noteLimit,
+            accountId: receipt.accountId,
+            mutedWords: userProfile.mutedWords
+        )
+    }
+
+    func searchLocalUsers(query: String, limit: Int = 30) async throws -> [SearchHit] {
+        try await localSearch.search(
+            query: query,
+            userLimit: limit,
+            noteLimit: 0,
+            accountId: receipt.accountId,
+            mutedWords: userProfile.mutedWords
+        ).users
+    }
+
+    func searchLocalNotes(query: String, limit: Int = 30) async throws -> [SearchHit] {
+        try await localSearch.search(
+            query: query,
+            userLimit: 0,
+            noteLimit: limit,
+            accountId: receipt.accountId,
+            mutedWords: userProfile.mutedWords
+        ).notes
+    }
+
+    func waitForLocalSearchBackfill() async {
+        await localSearch.waitForBackfill()
     }
 }
 
