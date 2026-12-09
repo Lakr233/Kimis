@@ -71,6 +71,13 @@ final class SettingController: ViewController {
         }
     }
 
+    override var keyCommands: [UIKeyCommand]? {
+        guard navigationController?.topViewController === self else { return nil }
+        let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(close))
+        escape.wantsPriorityOverSystemBehavior = true
+        return [escape]
+    }
+
     @objc private func close() {
         navigationController?.dismiss(animated: true)
     }

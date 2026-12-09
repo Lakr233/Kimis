@@ -17,4 +17,13 @@ class ViewController: UIViewController {
         super.viewDidLoad()
         platformSetup()
     }
+
+    #if targetEnvironment(macCatalyst)
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            if isBeingDismissed || navigationController?.isBeingDismissed == true {
+                UIMenuSystem.main.setNeedsRevalidate()
+            }
+        }
+    #endif
 }

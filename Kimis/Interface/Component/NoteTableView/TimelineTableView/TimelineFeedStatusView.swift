@@ -137,15 +137,22 @@ private final class TimelineLoadingSkeleton: UIView {
     required init?(coder _: NSCoder) { fatalError() }
 
     override func draw(_: CGRect) {
-        let padding = IH.preferredPadding(usingWidth: bounds.width)
+        #if targetEnvironment(macCatalyst)
+            let columnWidth = IH.containerWidth(usingWidth: bounds.width)
+            let columnOrigin = (bounds.width - columnWidth) / 2
+        #else
+            let columnWidth = bounds.width
+            let columnOrigin: CGFloat = 0
+        #endif
+        let padding = IH.preferredPadding(usingWidth: columnWidth)
         let avatarSize: CGFloat = 36
         let textInset = padding + avatarSize + 12
-        let length = bounds.width - textInset - padding
+        let length = columnWidth - textInset - padding
         guard length > 0 else { return }
         let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
 
         func drawShape(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, radius: CGFloat) {
-            let minX = rtl ? bounds.width - x - width : x
+            let minX = rtl ? bounds.width - (columnOrigin + x) - width : columnOrigin + x
             let rect = CGRect(x: minX, y: y, width: width, height: height)
             UIBezierPath(roundedRect: rect, cornerRadius: radius).fill()
         }

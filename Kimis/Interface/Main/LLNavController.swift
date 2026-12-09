@@ -133,7 +133,12 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
         view.addSubview(blurBackgroundColor)
         view.addSubview(blurBackground)
-        let scrollableRoot = viewControllers.first as? LLNavScrollableRoot
+        #if targetEnvironment(macCatalyst)
+            // Keep inline headers and their window-drag target stably visible on desktop.
+            let scrollableRoot: LLNavScrollableRoot? = nil
+        #else
+            let scrollableRoot = viewControllers.first as? LLNavScrollableRoot
+        #endif
         let titleHost: UIView
         if scrollableRoot != nil {
             // Clip title controls at the safe-area edge without moving the status-area backdrop.
@@ -573,7 +578,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 }
 
 #if targetEnvironment(macCatalyst)
-    private extension UIResponder {
+    extension UIResponder {
         func performMacCatalystWindowDrag() {
             guard let nsApp = (
                 (NSClassFromString("NSApplication") as? NSObject.Type)?
@@ -586,6 +591,13 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
                 NSSelectorFromString("performWindowDragWithEvent:"),
                 with: currentEvent,
             )
+        }
+    }
+
+    final class MacWindowDragView: UIView {
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            performMacCatalystWindowDrag()
+            super.touchesBegan(touches, with: event)
         }
     }
 #endif

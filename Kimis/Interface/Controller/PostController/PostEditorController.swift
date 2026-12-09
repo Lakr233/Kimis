@@ -218,6 +218,29 @@ class PostEditorController: ViewController, UIGestureRecognizerDelegate, UIScrol
         editor.activateFocus()
     }
 
+    private var isSending = false
+
+    override var keyCommands: [UIKeyCommand]? {
+        let send = UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(sendFromKeyboard))
+        send.wantsPriorityOverSystemBehavior = true
+        let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(cancelFromKeyboard))
+        escape.wantsPriorityOverSystemBehavior = true
+        return [send, escape]
+    }
+
+    @objc private func sendFromKeyboard() {
+        guard !isSending,
+              focusedEditor?.markedTextRange == nil,
+              isPostPossibleValidated()
+        else { return }
+        sendButtonTapped()
+    }
+
+    @objc private func cancelFromKeyboard() {
+        guard !isSending, focusedEditor?.markedTextRange == nil else { return }
+        cancelButtonTapped()
+    }
+
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var didHandleEvent = false
         for press in presses {
@@ -467,7 +490,8 @@ class PostEditorController: ViewController, UIGestureRecognizerDelegate, UIScrol
     }
 
     @objc func sendButtonTapped() {
-        guard let source, Account.shared.source === source else { return }
+        guard !isSending, let source, Account.shared.source === source else { return }
+        isSending = true
         let post = post
         let renote = renoteId
         let reply = replyId
@@ -480,6 +504,7 @@ class PostEditorController: ViewController, UIGestureRecognizerDelegate, UIScrol
             }
             withMainActor {
                 alert.dismiss(animated: true) {
+                    self.isSending = false
                     guard Account.shared.source === source else { return }
                     if let result {
                         for id in [result.noteId, reply, renote].compactMap({ $0 }) {

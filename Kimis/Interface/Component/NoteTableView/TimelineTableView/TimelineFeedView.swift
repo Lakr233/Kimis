@@ -43,6 +43,11 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     private(set) var isActive = false
     private(set) var allowsRowImages = false
     private var canPageDuringScroll = false
+    #if targetEnvironment(macCatalyst)
+        private var lastScrollOffsetY: CGFloat?
+        private var lastNonPanPagedOrder: Int?
+        private var isAdjustingOffsetProgrammatically = false
+    #endif
     private let viewportOwner = UUID()
     private var pendingViewport: TimelineSource.Viewport?
     private var renderedWidth: CGFloat = 0
@@ -126,6 +131,9 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         if window == nil {
             gapAttempts.removeAll()
             finishPullRefresh()
+            #if targetEnvironment(macCatalyst)
+                lastScrollOffsetY = nil
+            #endif
         }
         scheduleGapCheck()
     }
@@ -190,10 +198,16 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         scrollView.scrollsToTop = active
         if active {
             prepareStoredViewport()
+            #if targetEnvironment(macCatalyst)
+                lastScrollOffsetY = scrollView.contentOffset.y
+            #endif
         } else {
             canPageDuringScroll = false
             gapAttempts.removeAll()
             finishPullRefresh()
+            #if targetEnvironment(macCatalyst)
+                lastScrollOffsetY = nil
+            #endif
         }
         refreshGapSpinners()
         scheduleGapCheck()
@@ -288,9 +302,30 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
             forgetDepartedGaps()
             scheduleGapCheck()
         }
-        guard canPageDuringScroll, !defersPagerUpdates, !pullToRefresh.isRefreshing, !timeline.updating,
-              scrollView.isDragging || scrollView.isDecelerating else { return }
-        if scrollView.isDragging, scrollView.panGestureRecognizer.velocity(in: scrollView).y >= 0 { return }
+        #if targetEnvironment(macCatalyst)
+            let currentOffsetY = scrollView.contentOffset.y
+            let previousOffsetY = lastScrollOffsetY
+            lastScrollOffsetY = currentOffsetY
+            let nonPanDownwardScroll: Bool
+            if isAdjustingOffsetProgrammatically {
+                nonPanDownwardScroll = false
+            } else if let previousOffsetY {
+                let deltaY = currentOffsetY - previousOffsetY
+                if deltaY < -0.5 { lastNonPanPagedOrder = nil }
+                nonPanDownwardScroll = deltaY > 0.5 && lastNonPanPagedOrder != patchResult.order
+            } else {
+                nonPanDownwardScroll = false
+            }
+            let panPagingAllowed = canPageDuringScroll
+                && (scrollView.isDragging || scrollView.isDecelerating)
+                && (!scrollView.isDragging || scrollView.panGestureRecognizer.velocity(in: scrollView).y < 0)
+            guard !defersPagerUpdates, !pullToRefresh.isRefreshing, !timeline.updating,
+                  panPagingAllowed || nonPanDownwardScroll else { return }
+        #else
+            guard canPageDuringScroll, !defersPagerUpdates, !pullToRefresh.isRefreshing, !timeline.updating,
+                  scrollView.isDragging || scrollView.isDecelerating else { return }
+            if scrollView.isDragging, scrollView.panGestureRecognizer.velocity(in: scrollView).y >= 0 { return }
+        #endif
 
         // Both surfaces expose their note-row geometry. Measure to the last row,
         // not the footer or bottom bounce, and scale the lead with the viewport.
@@ -307,6 +342,9 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         // tail. A new drag is needed even if this page completes during momentum.
         canPageDuringScroll = false
         let order = patchResult.order
+        #if targetEnvironment(macCatalyst)
+            if !panPagingAllowed { lastNonPanPagedOrder = order }
+        #endif
         timeline.requestOlderPage(throughPatch: order) { [weak self] in
             guard let self else { return false }
             return isActive && window != nil && !defersPagerUpdates && patchResult.order == order
@@ -322,6 +360,12 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
             return isActive && window != nil && !defersPagerUpdates && !pullToRefresh.isRefreshing
                 && patchResult.order == order && patchResult.context.isEmpty
         }
+    }
+
+    func requestManualRefresh() {
+        guard isActive, window != nil, !timeline.updating else { return }
+        gapAttempts.removeAll()
+        timeline.requestRefresh { _ in }
     }
 
     @objc private func refreshControlValueChanged() {
@@ -547,6 +591,14 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
     }
 
     func scrollToTop() {
+        #if targetEnvironment(macCatalyst)
+            isAdjustingOffsetProgrammatically = true
+            defer {
+                isAdjustingOffsetProgrammatically = false
+                lastScrollOffsetY = scrollView.contentOffset.y
+                lastNonPanPagedOrder = nil
+            }
+        #endif
         if let legacyTable {
             let firstRow = IndexPath(row: 0, section: 0)
             if legacyTable.isExist(indexPath: firstRow) {
@@ -612,7 +664,16 @@ final class TimelineFeedView: UIView, UIScrollViewDelegate {
         let top = -scrollView.adjustedContentInset.top
         let bottom = max(top, scrollView.contentSize.height + scrollView.adjustedContentInset.bottom - bounds.height)
         let target = CGPoint(x: 0, y: min(max(top, offset + top), bottom))
-        if scrollView.contentOffset != target { scrollView.setContentOffset(target, animated: false) }
+        if scrollView.contentOffset != target {
+            #if targetEnvironment(macCatalyst)
+                isAdjustingOffsetProgrammatically = true
+                scrollView.setContentOffset(target, animated: false)
+                isAdjustingOffsetProgrammatically = false
+                lastScrollOffsetY = scrollView.contentOffset.y
+            #else
+                scrollView.setContentOffset(target, animated: false)
+            #endif
+        }
         if isActive { rememberViewport() }
     }
 

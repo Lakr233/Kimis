@@ -49,5 +49,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         } catch {
             print(error.localizedDescription)
         }
+        #if targetEnvironment(macCatalyst)
+            UIMenuSystem.main.setNeedsRevalidate()
+        #endif
     }
 }

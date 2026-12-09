@@ -14,7 +14,11 @@ class TimelineController: ViewController {
     private typealias Endpoint = TimelineSource.Endpoint
 
     private let tabHeader = TimelineHeader()
-    private let tabSafeAreaBackground = UIView()
+    #if targetEnvironment(macCatalyst)
+        private let tabSafeAreaBackground = MacWindowDragView()
+    #else
+        private let tabSafeAreaBackground = UIView()
+    #endif
     private let tabStrip = TimelineTabStrip()
     private let pager = TimelinePager()
     private let emptyLabel = UILabel()
@@ -82,13 +86,27 @@ class TimelineController: ViewController {
         tabHeader.snp.makeConstraints { make in
             make.top.leading.trailing.equalTo(view.safeAreaLayoutGuide)
         }
-        tabStrip.snp.makeConstraints { make in make.edges.equalToSuperview() }
+        #if targetEnvironment(macCatalyst)
+            tabHeader.backgroundColor = tabStrip.backgroundColor
+            tabStrip.snp.makeConstraints { make in
+                make.top.bottom.centerX.equalToSuperview()
+                make.width.lessThanOrEqualTo(IH.contentMaxWidth)
+                make.width.lessThanOrEqualToSuperview()
+                make.width.equalTo(IH.contentMaxWidth).priority(.high)
+            }
+        #else
+            tabStrip.snp.makeConstraints { make in make.edges.equalToSuperview() }
+        #endif
         tabStrip.onSelect = { [weak self] endpoint in self?.select(endpoint, animated: true, userInitiated: true) }
 
         if extendsFeedToTopEdge {
             // Continue the visible tab chrome above the safe-area-pinned controls without intercepting touches.
             tabSafeAreaBackground.backgroundColor = tabStrip.backgroundColor
-            tabSafeAreaBackground.isUserInteractionEnabled = false
+            #if targetEnvironment(macCatalyst)
+                tabSafeAreaBackground.isUserInteractionEnabled = true
+            #else
+                tabSafeAreaBackground.isUserInteractionEnabled = false
+            #endif
             view.insertSubview(tabSafeAreaBackground, belowSubview: tabHeader)
             tabSafeAreaBackground.snp.makeConstraints { make in
                 make.top.equalTo(pager.snp.top)
@@ -98,6 +116,9 @@ class TimelineController: ViewController {
         }
 
         pager.onPan = { [weak self] pan in self?.handlePagerPan(pan) }
+        #if targetEnvironment(macCatalyst)
+            pager.panGestureRecognizer.isEnabled = false
+        #endif
         if let backGesture = navigationController?.interactivePopGestureRecognizer {
             pager.panGestureRecognizer.require(toFail: backGesture)
         }
@@ -117,12 +138,20 @@ class TimelineController: ViewController {
         let separator = UIView()
         separator.backgroundColor = .separator
         separator.isUserInteractionEnabled = false
-        tabStrip.addSubview(separator)
-        separator.snp.makeConstraints { make in
-            make.leading.trailing.equalTo(tabStrip.frameLayoutGuide)
-            make.bottom.equalTo(tabStrip.frameLayoutGuide)
-            make.height.equalTo(1 / max(traitCollection.displayScale, 1))
-        }
+        #if targetEnvironment(macCatalyst)
+            tabHeader.addSubview(separator)
+            separator.snp.makeConstraints { make in
+                make.leading.trailing.bottom.equalToSuperview()
+                make.height.equalTo(1 / max(traitCollection.displayScale, 1))
+            }
+        #else
+            tabStrip.addSubview(separator)
+            separator.snp.makeConstraints { make in
+                make.leading.trailing.equalTo(tabStrip.frameLayoutGuide)
+                make.bottom.equalTo(tabStrip.frameLayoutGuide)
+                make.height.equalTo(1 / max(traitCollection.displayScale, 1))
+            }
+        #endif
 
         emptyLabel.text = NSLocalizedString("No data", comment: "Empty timeline state")
         emptyLabel.font = .preferredFont(forTextStyle: .body)
@@ -253,7 +282,12 @@ class TimelineController: ViewController {
         if available != endpoints {
             endpoints = available
             tabStrip.setEndpoints(endpoints)
-            pager.panGestureRecognizer.isEnabled = endpoints.count > 1
+            #if targetEnvironment(macCatalyst)
+                // On desktop, switching feeds uses tab clicks and keyboard shortcuts rather than mouse-drag paging.
+                pager.panGestureRecognizer.isEnabled = false
+            #else
+                pager.panGestureRecognizer.isEnabled = endpoints.count > 1
+            #endif
             layoutPages()
             // A retained selection can have a new index even when size and direction are unchanged.
             positionPager(animated: false)
@@ -323,6 +357,25 @@ class TimelineController: ViewController {
         scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: true)
     }
 
+    var canStepEndpoint: Bool {
+        visualEndpoints.count > 1
+    }
+
+    func selectRelativeEndpoint(delta: Int) {
+        let order = visualEndpoints
+        guard order.count > 1,
+              let selectedEndpoint,
+              let currentIndex = order.firstIndex(of: selectedEndpoint)
+        else { return }
+        let nextIndex = (currentIndex + delta + order.count) % order.count
+        select(order[nextIndex], animated: true, userInitiated: true)
+    }
+
+    func refreshSelectedFeed() {
+        guard let selectedEndpoint, let table = pages[selectedEndpoint]?.table else { return }
+        table.requestManualRefresh()
+    }
+
     private func preparePage(for endpoint: Endpoint) -> FeedPage? {
         if let page = pages[endpoint] { return page }
         guard let source else { return nil }
@@ -383,18 +436,22 @@ class TimelineController: ViewController {
     }
 
     private func updateHeader(for table: UIScrollView) {
-        let top = -table.adjustedContentInset.top
-        let bottom = max(top, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height)
-        let position = min(max(top, table.contentOffset.y), bottom) - top
-        defer { previousScrollPosition = position }
-        if position <= 0.5 {
-            revealHeader()
+        #if targetEnvironment(macCatalyst)
             return
-        }
-        guard table.isDragging || table.isDecelerating, let previousScrollPosition else { return }
-        // Move the overlay, not the table or its inset, so the row under the finger stays put.
-        headerOffset = min(tabHeader.bounds.height, position, max(0, headerOffset + position - previousScrollPosition))
-        applyHeaderOffset()
+        #else
+            let top = -table.adjustedContentInset.top
+            let bottom = max(top, table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height)
+            let position = min(max(top, table.contentOffset.y), bottom) - top
+            defer { previousScrollPosition = position }
+            if position <= 0.5 {
+                revealHeader()
+                return
+            }
+            guard table.isDragging || table.isDecelerating, let previousScrollPosition else { return }
+            // Move the overlay, not the table or its inset, so the row under the finger stays put.
+            headerOffset = min(tabHeader.bounds.height, position, max(0, headerOffset + position - previousScrollPosition))
+            applyHeaderOffset()
+        #endif
     }
 
     private func revealHeader() {
@@ -547,9 +604,20 @@ class TimelineController: ViewController {
 
 private final class TimelineHeader: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard let hit = super.hitTest(point, with: event), hit !== self else { return nil }
-        return hit
+        #if targetEnvironment(macCatalyst)
+            return super.hitTest(point, with: event)
+        #else
+            guard let hit = super.hitTest(point, with: event), hit !== self else { return nil }
+            return hit
+        #endif
     }
+
+    #if targetEnvironment(macCatalyst)
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            performMacCatalystWindowDrag()
+            super.touchesBegan(touches, with: event)
+        }
+    #endif
 }
 
 private final class FeedPage: UIView {
@@ -634,7 +702,14 @@ private final class FeedPage: UIView {
         feedStatus.frame = CGRect(x: 0, y: top, width: bounds.width, height: height)
         checkFirstFrameSoon()
         let size = guider.intrinsicContentSize
-        guider.frame = CGRect(x: bounds.width - size.width - inset, y: table.contentInset.top + inset, width: size.width, height: size.height)
+        #if targetEnvironment(macCatalyst)
+            let columnWidth = IH.containerWidth(usingWidth: bounds.width)
+            let columnRight = (bounds.width + columnWidth) / 2
+            let guiderInset = IH.preferredPadding(usingWidth: columnWidth)
+            guider.frame = CGRect(x: columnRight - size.width - guiderInset, y: table.contentInset.top + guiderInset, width: size.width, height: size.height)
+        #else
+            guider.frame = CGRect(x: bounds.width - size.width - inset, y: table.contentInset.top + inset, width: size.width, height: size.height)
+        #endif
     }
 }
 

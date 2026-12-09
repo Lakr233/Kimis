@@ -69,6 +69,12 @@ class RootController: ViewController {
             }
             controller?.view.setNeedsLayout()
             view.setNeedsLayout()
+            #if targetEnvironment(macCatalyst)
+                if newValue is SideBarController, presentedViewController == nil, !isEditingTextInput {
+                    becomeFirstResponder()
+                }
+                UIMenuSystem.main.setNeedsRevalidate()
+            #endif
         }
         get { _controller }
     }
@@ -103,18 +109,133 @@ class RootController: ViewController {
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        var didHandleEvent = false
-        for press in presses {
-            guard let key = press.key else { continue }
-            if key.keyCode == .keyboardN, key.modifierFlags.contains(.command) {
-                ControllerRouting.pushing(tag: .post, referencer: view)
-                didHandleEvent = true
+        #if !targetEnvironment(macCatalyst)
+            var didHandleEvent = false
+            for press in presses {
+                guard let key = press.key else { continue }
+                if key.keyCode == .keyboardN, key.modifierFlags.contains(.command) {
+                    ControllerRouting.pushing(tag: .post, referencer: view)
+                    didHandleEvent = true
+                }
+            }
+            if didHandleEvent == false {
+                super.pressesBegan(presses, with: event)
+            }
+        #else
+            super.pressesBegan(presses, with: event)
+        #endif
+    }
+
+    #if targetEnvironment(macCatalyst)
+        override var canBecomeFirstResponder: Bool { true }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            if presentedViewController == nil, !isEditingTextInput {
+                becomeFirstResponder()
+            }
+            UIMenuSystem.main.setNeedsRevalidate()
+        }
+
+        private var activeSidebar: SideBarController? {
+            controller as? SideBarController
+        }
+
+        private var hasInteractiveSidebar: Bool {
+            let hasActiveModal = presentedViewController.map { !$0.isBeingDismissed } ?? false
+            return Account.shared.source != nil && !hasActiveModal && activeSidebar != nil
+        }
+
+        private var isEditingTextInput: Bool {
+            guard let window = viewIfLoaded?.window else { return false }
+            return Self.containsFirstResponderTextInput(in: window)
+        }
+
+        private static func containsFirstResponderTextInput(in view: UIView) -> Bool {
+            if view.isFirstResponder, view is UITextField || view is UITextView {
+                return true
+            }
+            for subview in view.subviews where containsFirstResponderTextInput(in: subview) {
+                return true
+            }
+            return false
+        }
+
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            switch action {
+            case #selector(macMenuOpenSettings(_:)),
+                 #selector(macMenuComposeNote(_:)),
+                 #selector(macMenuSelectTimeline(_:)),
+                 #selector(macMenuSelectSearch(_:)),
+                 #selector(macMenuSelectNotifications(_:)),
+                 #selector(macMenuSelectFavorites(_:)),
+                 #selector(macMenuSelectProfile(_:)),
+                 #selector(macMenuFocusSearch(_:)),
+                 #selector(macMenuRefresh(_:)):
+                return hasInteractiveSidebar
+            case #selector(macMenuPreviousTimeline(_:)),
+                 #selector(macMenuNextTimeline(_:)):
+                return hasInteractiveSidebar && !isEditingTextInput && activeSidebar?.canStepTimeline == true
+            default:
+                return super.canPerformAction(action, withSender: sender)
             }
         }
-        if didHandleEvent == false {
-            super.pressesBegan(presses, with: event)
+
+        @objc func macMenuOpenSettings(_: Any?) {
+            guard hasInteractiveSidebar else { return }
+            SettingController.show(from: self)
         }
-    }
+
+        @objc func macMenuComposeNote(_: Any?) {
+            guard hasInteractiveSidebar else { return }
+            ControllerRouting.pushing(tag: .post, referencer: view)
+        }
+
+        @objc func macMenuSelectTimeline(_: Any?) {
+            guard hasInteractiveSidebar else { return }
+            activeSidebar?.selectTab(at: 0)
+        }
+
+        @objc func macMenuSelectSearch(_: Any?) {
+            guard hasInteractiveSidebar else { return }
+            activeSidebar?.selectTab(at: 1)
+        }
+
+        @objc func macMenuSelectNotifications(_: Any?) {
+            guard hasInteractiveSidebar else { return }
+            activeSidebar?.selectTab(at: 2)
+        }
+
+        @objc func macMenuSelectFavorites(_: Any?) {
+            guard hasInteractiveSidebar else { return }
+            activeSidebar?.selectTab(at: 3)
+        }
+
+        @objc func macMenuSelectProfile(_: Any?) {
+            guard hasInteractiveSidebar else { return }
+            activeSidebar?.selectTab(at: 4)
+        }
+
+        @objc func macMenuFocusSearch(_: Any?) {
+            guard hasInteractiveSidebar else { return }
+            activeSidebar?.focusSearch()
+        }
+
+        @objc func macMenuPreviousTimeline(_: Any?) {
+            guard hasInteractiveSidebar, !isEditingTextInput else { return }
+            activeSidebar?.stepTimeline(delta: -1)
+        }
+
+        @objc func macMenuNextTimeline(_: Any?) {
+            guard hasInteractiveSidebar, !isEditingTextInput else { return }
+            activeSidebar?.stepTimeline(delta: 1)
+        }
+
+        @objc func macMenuRefresh(_: Any?) {
+            guard hasInteractiveSidebar else { return }
+            activeSidebar?.refreshCurrentDestination()
+        }
+    #endif
 
     var previousHorizontalSizeClass: UIUserInterfaceSizeClass = .unspecified
     var previousVerticalSizeClass: UIUserInterfaceSizeClass = .unspecified
@@ -218,6 +339,12 @@ class RootController: ViewController {
             }
         }
         guard let controller = targetController else {
+            #if targetEnvironment(macCatalyst)
+                if self.controller is SideBarController, presentedViewController == nil, !isEditingTextInput {
+                    becomeFirstResponder()
+                }
+                UIMenuSystem.main.setNeedsRevalidate()
+            #endif
             return
         }
         #if targetEnvironment(macCatalyst)

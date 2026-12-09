@@ -32,6 +32,169 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // clean up
         try? FileManager.default.removeItem(at: temporaryDirectory)
     }
+
+    #if targetEnvironment(macCatalyst)
+        private var activeMacRootController: RootController? {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            let orderedScenes = scenes.filter { $0.activationState == .foregroundActive }
+                + scenes.filter { $0.activationState != .foregroundActive }
+            for scene in orderedScenes {
+                if let root = scene.windows.first(where: { $0.isKeyWindow && $0.rootViewController is RootController })?.rootViewController as? RootController {
+                    return root
+                }
+                if let root = scene.windows.compactMap({ $0.rootViewController as? RootController }).first {
+                    return root
+                }
+            }
+            return nil
+        }
+
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            switch action {
+            case #selector(RootController.macMenuOpenSettings(_:)),
+                 #selector(RootController.macMenuComposeNote(_:)),
+                 #selector(RootController.macMenuSelectTimeline(_:)),
+                 #selector(RootController.macMenuSelectSearch(_:)),
+                 #selector(RootController.macMenuSelectNotifications(_:)),
+                 #selector(RootController.macMenuSelectFavorites(_:)),
+                 #selector(RootController.macMenuSelectProfile(_:)),
+                 #selector(RootController.macMenuFocusSearch(_:)),
+                 #selector(RootController.macMenuPreviousTimeline(_:)),
+                 #selector(RootController.macMenuNextTimeline(_:)),
+                 #selector(RootController.macMenuRefresh(_:)):
+                return activeMacRootController?.canPerformAction(action, withSender: sender) ?? false
+            default:
+                return super.canPerformAction(action, withSender: sender)
+            }
+        }
+
+        @objc func macMenuOpenSettings(_ sender: Any?) { activeMacRootController?.macMenuOpenSettings(sender) }
+        @objc func macMenuComposeNote(_ sender: Any?) { activeMacRootController?.macMenuComposeNote(sender) }
+        @objc func macMenuSelectTimeline(_ sender: Any?) { activeMacRootController?.macMenuSelectTimeline(sender) }
+        @objc func macMenuSelectSearch(_ sender: Any?) { activeMacRootController?.macMenuSelectSearch(sender) }
+        @objc func macMenuSelectNotifications(_ sender: Any?) { activeMacRootController?.macMenuSelectNotifications(sender) }
+        @objc func macMenuSelectFavorites(_ sender: Any?) { activeMacRootController?.macMenuSelectFavorites(sender) }
+        @objc func macMenuSelectProfile(_ sender: Any?) { activeMacRootController?.macMenuSelectProfile(sender) }
+        @objc func macMenuFocusSearch(_ sender: Any?) { activeMacRootController?.macMenuFocusSearch(sender) }
+        @objc func macMenuPreviousTimeline(_ sender: Any?) { activeMacRootController?.macMenuPreviousTimeline(sender) }
+        @objc func macMenuNextTimeline(_ sender: Any?) { activeMacRootController?.macMenuNextTimeline(sender) }
+        @objc func macMenuRefresh(_ sender: Any?) { activeMacRootController?.macMenuRefresh(sender) }
+
+        override func buildMenu(with builder: UIMenuBuilder) {
+            super.buildMenu(with: builder)
+            guard builder.system == .main else { return }
+
+            builder.remove(menu: .find)
+
+            let settingsCommand = UIKeyCommand(
+                title: NSLocalizedString("Settings", comment: "Navigation title for the Settings screen") + "…",
+                action: #selector(RootController.macMenuOpenSettings(_:)),
+                input: ",",
+                modifierFlags: .command,
+            )
+            let preferencesMenu = UIMenu(
+                title: "",
+                image: nil,
+                identifier: .preferences,
+                options: .displayInline,
+                children: [settingsCommand],
+            )
+            if builder.menu(for: .preferences) != nil {
+                builder.replace(menu: .preferences, with: preferencesMenu)
+            } else {
+                builder.insertSibling(preferencesMenu, afterMenu: .about)
+            }
+
+            let composeCommand = UIKeyCommand(
+                title: NSLocalizedString("New Note", comment: "Compose button accessibility label"),
+                action: #selector(RootController.macMenuComposeNote(_:)),
+                input: "n",
+                modifierFlags: .command,
+            )
+            let newNoteMenu = UIMenu(
+                title: "",
+                image: nil,
+                identifier: UIMenu.Identifier("wiki.qaq.kimis.menu.newNote"),
+                options: .displayInline,
+                children: [composeCommand],
+            )
+            builder.insertChild(newNoteMenu, atStartOfMenu: .file)
+
+            let navigationMenu = UIMenu(
+                title: "",
+                image: nil,
+                identifier: UIMenu.Identifier("wiki.qaq.kimis.menu.navigation"),
+                options: .displayInline,
+                children: [
+                    UIKeyCommand(
+                        title: NSLocalizedString("Timeline", comment: "Navigation title for the Timeline screen"),
+                        action: #selector(RootController.macMenuSelectTimeline(_:)),
+                        input: "1",
+                        modifierFlags: .command,
+                    ),
+                    UIKeyCommand(
+                        title: NSLocalizedString("Search", comment: "Navigation title for the Search screen"),
+                        action: #selector(RootController.macMenuSelectSearch(_:)),
+                        input: "2",
+                        modifierFlags: .command,
+                    ),
+                    UIKeyCommand(
+                        title: NSLocalizedString("Notifications", comment: "Navigation title for the Notifications screen"),
+                        action: #selector(RootController.macMenuSelectNotifications(_:)),
+                        input: "3",
+                        modifierFlags: .command,
+                    ),
+                    UIKeyCommand(
+                        title: NSLocalizedString("Favorites", comment: "Discover row and screen title for favorited notes"),
+                        action: #selector(RootController.macMenuSelectFavorites(_:)),
+                        input: "4",
+                        modifierFlags: .command,
+                    ),
+                    UIKeyCommand(
+                        title: String(localized: "Profile"),
+                        action: #selector(RootController.macMenuSelectProfile(_:)),
+                        input: "5",
+                        modifierFlags: .command,
+                    ),
+                ],
+            )
+
+            let feedMenu = UIMenu(
+                title: "",
+                image: nil,
+                identifier: UIMenu.Identifier("wiki.qaq.kimis.menu.feed"),
+                options: .displayInline,
+                children: [
+                    UIKeyCommand(
+                        title: NSLocalizedString("Search", comment: "Navigation title for the Search screen") + "…",
+                        action: #selector(RootController.macMenuFocusSearch(_:)),
+                        input: "f",
+                        modifierFlags: .command,
+                    ),
+                    UIKeyCommand(
+                        title: String(localized: "Previous Timeline"),
+                        action: #selector(RootController.macMenuPreviousTimeline(_:)),
+                        input: "[",
+                        modifierFlags: .command,
+                    ),
+                    UIKeyCommand(
+                        title: String(localized: "Next Timeline"),
+                        action: #selector(RootController.macMenuNextTimeline(_:)),
+                        input: "]",
+                        modifierFlags: .command,
+                    ),
+                    UIKeyCommand(
+                        title: NSLocalizedString("Refresh", comment: "Button to refresh current content"),
+                        action: #selector(RootController.macMenuRefresh(_:)),
+                        input: "r",
+                        modifierFlags: .command,
+                    ),
+                ],
+            )
+            builder.insertChild(feedMenu, atStartOfMenu: .view)
+            builder.insertChild(navigationMenu, atStartOfMenu: .view)
+        }
+    #endif
 }
 
 extension AppDelegate: UNUserNotificationCenterDelegate {

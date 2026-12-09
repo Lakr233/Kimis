@@ -12,12 +12,18 @@ extension NotificationCell {
     class SeparatorCell: NotificationCell {
         override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
             super.init(style: style, reuseIdentifier: reuseIdentifier)
-            container.backgroundColor = .separator
+            #if targetEnvironment(macCatalyst)
+                container.backgroundColor = .separator.withAlphaComponent(0.5)
+            #else
+                container.backgroundColor = .separator
+            #endif
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            container.frame = contentView.bounds
+            #if !targetEnvironment(macCatalyst)
+                container.frame = contentView.bounds
+            #endif
         }
     }
 }

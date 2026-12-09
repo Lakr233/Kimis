@@ -152,6 +152,16 @@ final class SearchDiscoverLanding: NSObject {
         collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.adjustedContentInset.top), animated: false)
     }
 
+    func refresh(source: Source?) {
+        guard let source else { return }
+        self.source = nil
+        generation = UUID()
+        trendingSubscription = nil
+        loadingTopics = true
+        loadingUsers = true
+        loadIfNeeded(source: source)
+    }
+
     func loadIfNeeded(source: Source?) {
         guard let source, self.source !== source else { return }
         self.source = source
