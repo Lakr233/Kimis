@@ -21,6 +21,20 @@ public extension Network {
         return page
     }
 
+    func searchNotesByTag(tag: String, limit: Int, untilId: String?) async throws -> NoteFetchResult<[NMNote]> {
+        var normalized = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        if normalized.hasPrefix("#") { normalized.removeFirst() }
+        var body: [String: Any] = ["tag": normalized, "limit": limit]
+        if let untilId { body["untilId"] = untilId }
+        let data = try await searchData(target: .notes_search_by_tag, body: body)
+        guard let objects = try JSONSerialization.jsonObject(with: data) as? [Any] else {
+            throw SearchRequestError.invalidResponse
+        }
+        let page = decodeNoteArray(objects)
+        guard page.result.count == objects.count else { throw SearchRequestError.invalidResponse }
+        return page
+    }
+
     func searchUsers(query: String, limit: Int, offset: Int) async throws -> [NMUserLite] {
         let data = try await searchData(target: .users_search, body: [
             "query": query, "limit": limit, "offset": offset, "detail": false,

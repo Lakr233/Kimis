@@ -11,6 +11,9 @@ public class KVStorage<T: Codable & Identifiable & Equatable> where T.ID == Stri
 
     let publisher: PassthroughSubject<T.ID, Never>?
 
+    public var onWrite: ((T) -> Void)?
+    public var onDelete: ((T.ID) -> Void)?
+
     let cahce: LRUCache<T.ID, T>
 
     public init(dbConnection: Connection, validating: T, updating: PassthroughSubject<T.ID, Never>?, caching: Int = 512) {
@@ -57,6 +60,10 @@ public class KVStorage<T: Codable & Identifiable & Equatable> where T.ID == Stri
         print("[*] database test passed")
     }
 
+    public func cachedValue(forKey id: T.ID) -> T? {
+        cahce.value(forKey: id)
+    }
+
     public func write(_ object: T?, diff: Bool = true) {
         guard let object else { return }
         if diff, let orig = cahce.value(forKey: object.id), object == orig {
@@ -64,12 +71,13 @@ public class KVStorage<T: Codable & Identifiable & Equatable> where T.ID == Stri
         }
         cahce.setValue(object, forKey: object.id)
         do {
-            let data = try encoder.encode(object)
+            let data = try JSONEncoder().encode(object)
             try db.run(table.insert(or: .replace, id <- object.id, content <- data))
         } catch {
             print(error.localizedDescription)
             return
         }
+        onWrite?(object)
         publisher?.send(object.id)
     }
 
@@ -79,10 +87,11 @@ public class KVStorage<T: Codable & Identifiable & Equatable> where T.ID == Stri
             return object
         }
         var result: T?
+        let localDecoder = JSONDecoder()
         do {
             for item in try db.prepare(table.filter(id == self.id)) {
                 let content = item[content]
-                let object = try decoder.decode(T.self, from: content)
+                let object = try localDecoder.decode(T.self, from: content)
                 result = object
             }
         } catch {
@@ -99,6 +108,7 @@ public class KVStorage<T: Codable & Identifiable & Equatable> where T.ID == Stri
         } catch {
             print(error.localizedDescription)
         }
+        onDelete?(id)
         publisher?.send(id)
     }
 

@@ -10,6 +10,10 @@ final class SearchRequestTests: XCTestCase {
         XCTAssertEqual(request.url?.absoluteString, "https://example.invalid/api/users/search")
         XCTAssertEqual(request.httpMethod, "POST")
 
+        let tagRequest = network.makeAPIRequest(for: .notes_search_by_tag)
+        XCTAssertEqual(tagRequest.url?.absoluteString, "https://example.invalid/api/notes/search-by-tag")
+        XCTAssertEqual(tagRequest.httpMethod, "POST")
+
         let empty = Data("[]".utf8)
         XCTAssertEqual(try Network.validateSearchResponse(empty, status: 200, target: .notes_search), empty)
         assertError(.unsupported, status: 404, target: .users_search)
