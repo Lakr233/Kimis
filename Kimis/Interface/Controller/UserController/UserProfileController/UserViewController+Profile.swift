@@ -151,11 +151,21 @@ extension UserViewController.ProfileView {
         let contentLeftAlignment = (bounds.width - contentWidth) / 2
         let verticalSpacing: CGFloat = Self.verticalSpacing
 
+        let bannerTopOverlap: CGFloat = {
+            #if targetEnvironment(macCatalyst)
+                if let scrollView = superview as? UIScrollView, let window = scrollView.window {
+                    let hostTop = scrollView.convert(CGPoint.zero, to: window).y
+                    return min(160, max(75, ceil(hostTop)))
+                }
+            #endif
+            return 75
+        }()
+        let bannerVisibleBottom: CGFloat = Self.bannerImageHeight - 75
         bannerImageView.frame = CGRect(
             x: 0,
-            y: -(75 + bannerImageViewExtraHeight),
+            y: -(bannerTopOverlap + bannerImageViewExtraHeight),
             width: bounds.width,
-            height: Self.bannerImageHeight + bannerImageViewExtraHeight,
+            height: bannerVisibleBottom + bannerTopOverlap + bannerImageViewExtraHeight,
         )
         bannerImageBlur.frame = bannerImageView.frame
 

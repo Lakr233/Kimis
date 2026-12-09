@@ -155,6 +155,17 @@ class SearchController: ViewController {
             ControllerRouting.pushing(tag: tag, referencer: self, associatedData: id)
         }
         landing.onUpdate = { [weak self] in self?.viewIfLoaded?.setNeedsLayout() }
+        #if targetEnvironment(macCatalyst)
+            let topDragStrip = MacWindowDragView()
+            topDragStrip.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(topDragStrip)
+            NSLayoutConstraint.activate([
+                topDragStrip.topAnchor.constraint(equalTo: view.topAnchor),
+                topDragStrip.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                topDragStrip.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                topDragStrip.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            ])
+        #endif
         view.addSubview(browseView)
         view.addSubview(tableView)
         _ = keyboard // Ensure keyboard-guide changes trigger a layout pass, including on iOS 16.
@@ -262,6 +273,30 @@ class SearchController: ViewController {
         let scrollView: UIScrollView = browsing ? landing.collectionView : tableView
         if browsing { pendingBrowseOffset = nil }
         scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: true)
+    }
+
+    func focusSearchField() {
+        loadViewIfNeeded()
+        if browsing {
+            pendingBrowseOffset = nil
+            let browseView = landing.collectionView
+            browseView.setContentOffset(CGPoint(x: 0, y: -browseView.adjustedContentInset.top), animated: false)
+            browseView.layoutIfNeeded()
+        }
+        searchBar.searchTextField.becomeFirstResponder()
+    }
+
+    func refreshContent() {
+        if browsing {
+            landing.refresh(source: source)
+        } else if !composing, let current = results {
+            stopRequests()
+            results = SearchResults(query: current.query)
+            results?.scope = current.scope
+            if isSubmitted { submitted = results }
+            render(resetPosition: true)
+            resumePending()
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {

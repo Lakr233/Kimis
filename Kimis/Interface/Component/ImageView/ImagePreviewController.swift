@@ -32,6 +32,10 @@ final class ImagePreviewController: UIViewController, UIGestureRecognizerDelegat
     private let counter = UILabel()
     private let closeButton = UIButton(type: .system)
     private let moreButton = UIButton(type: .system)
+    #if targetEnvironment(macCatalyst)
+        private let previousButton = UIButton(type: .system)
+        private let nextButton = UIButton(type: .system)
+    #endif
     private lazy var drag = UIPanGestureRecognizer(target: self, action: #selector(dragged(_:)))
 
     init(items: [Item], startingAt index: Int = 0, initialImage: UIImage? = nil, returnFocus: (() -> UIView?)? = nil) {
@@ -67,6 +71,16 @@ final class ImagePreviewController: UIViewController, UIGestureRecognizerDelegat
         configure(moreButton, symbol: "ellipsis", label: String(localized: "Image Actions"))
         closeButton.addTarget(self, action: #selector(close), for: .touchUpInside)
         moreButton.showsMenuAsPrimaryAction = true
+        #if targetEnvironment(macCatalyst)
+            configure(previousButton, symbol: "chevron.left", label: String(localized: "Previous Image"))
+            configure(nextButton, symbol: "chevron.right", label: String(localized: "Next Image"))
+            previousButton.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+            nextButton.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+            previousButton.isPointerInteractionEnabled = true
+            nextButton.isPointerInteractionEnabled = true
+            previousButton.addTarget(self, action: #selector(showPreviousImage), for: .touchUpInside)
+            nextButton.addTarget(self, action: #selector(showNextImage), for: .touchUpInside)
+        #endif
 
         counter.textColor = .white
         counter.backgroundColor = UIColor.black.withAlphaComponent(0.65)
@@ -88,6 +102,14 @@ final class ImagePreviewController: UIViewController, UIGestureRecognizerDelegat
             counter.heightAnchor.constraint(equalToConstant: 28),
             counter.widthAnchor.constraint(greaterThanOrEqualToConstant: 66),
         ])
+        #if targetEnvironment(macCatalyst)
+            NSLayoutConstraint.activate([
+                previousButton.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+                previousButton.centerYAnchor.constraint(equalTo: safe.centerYAnchor),
+                nextButton.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
+                nextButton.centerYAnchor.constraint(equalTo: safe.centerYAnchor),
+            ])
+        #endif
         updateChrome()
     }
 
@@ -213,6 +235,10 @@ final class ImagePreviewController: UIViewController, UIGestureRecognizerDelegat
 
     private func updateChrome() {
         counter.isHidden = items.count == 1
+        #if targetEnvironment(macCatalyst)
+            previousButton.isHidden = items.count <= 1 || index <= 0
+            nextButton.isHidden = items.count <= 1 || index >= items.count - 1
+        #endif
         let position = (index + 1).formatted()
         let count = items.count.formatted()
         counter.text = "  \(position) / \(count)  "
