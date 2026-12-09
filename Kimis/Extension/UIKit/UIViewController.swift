@@ -45,7 +45,12 @@ extension UIViewController {
     @objc private func dismissKeyboardFromTap(_ tap: UITapGestureRecognizer) {
         var target = view.hitTest(tap.location(in: view), with: nil)
         while let hit = target {
-            if hit is KeepsKeyboardOnTap { return }
+            if hit is KeepsKeyboardOnTap || hit is UISearchBar { return }
+            if hit is UINavigationBar,
+               (self as? UINavigationController)?.topViewController?.navigationItem.searchController != nil
+            {
+                return
+            }
             if hit === view { break }
             target = hit.superview
         }

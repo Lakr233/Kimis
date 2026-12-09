@@ -14,6 +14,7 @@ protocol LLNavControllerAttachable {
     func determineAccentColor() -> UIColor?
     func determineTitleShouldShow() -> Bool
     func collapsesRootNavigationBar() -> Bool
+    func usesNativeNavigationBar() -> Bool
 
     func createRightBarView() -> UIView?
     func determineRightBarWidth() -> CGFloat?
@@ -24,6 +25,7 @@ extension LLNavControllerAttachable {
     func determineAccentColor() -> UIColor? { nil }
     func determineTitleShouldShow() -> Bool { true }
     func collapsesRootNavigationBar() -> Bool { false }
+    func usesNativeNavigationBar() -> Bool { false }
     func createRightBarView() -> UIView? { nil }
     func determineRightBarWidth() -> CGFloat? { nil }
 }
@@ -110,6 +112,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
     let titleLineHeight: CGFloat = 50
     private var rootHeaderCollapsed = false
+    private var nativeNavigationBarActive = false
     private var defersEdgeToEdgeReturn = false
     private lazy var navigationTopBelowHeader = associatedNavigationController.view.topAnchor.constraint(equalTo: separator.bottomAnchor)
     private lazy var navigationTopAtSafeArea = associatedNavigationController.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
@@ -129,6 +132,7 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
 
         addChildViewController(associatedNavigationController, toContainerView: view)
         associatedNavigationController.delegate = self
+        associatedNavigationController.navigationBar.prefersLargeTitles = false
         associatedNavigationController.navigationBar.isHidden = true
 
         view.addSubview(blurBackgroundColor)
@@ -323,15 +327,33 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
         return registered
     }
 
+    private func usesNativeBar(for destination: UIViewController?) -> Bool {
+        (destination as? LLNavControllerAttachable)?.usesNativeNavigationBar() == true
+    }
+
     private func collapsesHeader(for destination: UIViewController?) -> Bool {
-        destination === viewControllers.first && (destination as? LLNavControllerAttachable)?.collapsesRootNavigationBar() == true
+        if usesNativeBar(for: destination) { return true }
+        return destination === viewControllers.first && (destination as? LLNavControllerAttachable)?.collapsesRootNavigationBar() == true
     }
 
     private func updateHeaderGeometry(for destination: UIViewController?, animated: Bool) {
+        let usesNativeBar = usesNativeBar(for: destination)
         let collapsed = collapsesHeader(for: destination)
         let scrolls = destination === viewControllers.first && scrollHeaderHeight != nil
-        guard rootHeaderCollapsed != collapsed || scrollHeaderActive != scrolls else { return }
+        if usesNativeBar {
+            let searchController = destination?.navigationItem.searchController
+            let searchOwnsNavBar = searchController.map {
+                $0.isActive || $0.isBeingPresented || $0.isBeingDismissed
+            } ?? false
+            if !searchOwnsNavBar, associatedNavigationController.isNavigationBarHidden {
+                associatedNavigationController.setNavigationBarHidden(false, animated: false)
+            }
+        } else if !associatedNavigationController.isNavigationBarHidden {
+            associatedNavigationController.setNavigationBarHidden(true, animated: false)
+        }
+        guard rootHeaderCollapsed != collapsed || scrollHeaderActive != scrolls || nativeNavigationBarActive != usesNativeBar else { return }
         rootHeaderCollapsed = collapsed
+        nativeNavigationBarActive = usesNativeBar
         scrollHeaderActive = scrolls
         previousScrollPosition = nil
         setScrollHeaderOffset(0)
@@ -360,8 +382,9 @@ class LLNavController: ViewController, UINavigationControllerDelegate {
     }
 
     private func updateNavigationTop() {
-        // On Duo with side-mounted system bars, a hidden root header should not still consume the top safe area.
-        let extendsToTop = rootHeaderCollapsed && hasSideMountedSystemBars
+        // Native navigation bars (e.g. Search on iOS/iPadOS) and Duo side-mounted bars
+        // own their own top safe area instead of sitting below a collapsed header.
+        let extendsToTop = nativeNavigationBarActive || (rootHeaderCollapsed && hasSideMountedSystemBars)
         let top = if extendsToTop {
             navigationTopAtEdge
         } else if rootHeaderCollapsed || scrollHeaderActive {

@@ -223,15 +223,27 @@ final class CompactRootNavigationController: UINavigationController, UINavigatio
             updateRootItems(on: viewController, usesToolbar: usesToolbar)
         }
 
+        let searchController = viewController?.navigationItem.searchController
+        let searchOwnsNavBar = searchController.map {
+            $0.isActive || $0.isBeingPresented || $0.isBeingDismissed
+        } ?? false
+        let needsSearchBar = searchController != nil
+
         // Search previously hid its empty root bar. On horizontal layouts its bar now
-        // carries Settings; on Duo the side toolbar carries it without adding top chrome.
+        // carries Settings and the native search bar; on Duo the side toolbar carries
+        // Settings while Search keeps its navigation bar visible for the search bar.
         // Pushed screens always get their navigation bar (including the back button).
         if usesToolbar {
-            if !isNavigationBarHidden { setNavigationBarHidden(true, animated: animated) }
             if isToolbarHidden { setToolbarHidden(false, animated: animated) }
+            if !searchOwnsNavBar {
+                let hideNav = !needsSearchBar
+                if isNavigationBarHidden != hideNav { setNavigationBarHidden(hideNav, animated: animated) }
+            }
         } else {
             if !isToolbarHidden { setToolbarHidden(true, animated: animated) }
-            if isNavigationBarHidden { setNavigationBarHidden(false, animated: animated) }
+            if !searchOwnsNavBar, isNavigationBarHidden {
+                setNavigationBarHidden(false, animated: animated)
+            }
         }
     }
 
