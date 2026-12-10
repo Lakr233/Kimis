@@ -153,7 +153,6 @@ class SideBarController: ViewController, UINavigationControllerDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        platformSetup()
 
         view.addSubview(controlPanel)
         addChildViewController(contentController, toContainerView: view)

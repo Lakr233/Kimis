@@ -47,6 +47,8 @@ class SearchController: ViewController {
         private var lastTableTopInset: CGFloat = 0
         private var restoringSearch = false
         private var pendingRestoreDraft: String?
+        private var pendingDeactivateSearch = false
+        private var needsActiveSearchBarRelayout = false
     #endif
     private let tableView = UITableView(frame: .zero, style: .plain)
     private lazy var keyboard = KeyboardOcclusion(in: view)
@@ -256,6 +258,8 @@ class SearchController: ViewController {
             #if !targetEnvironment(macCatalyst)
                 self.restoringSearch = false
                 self.pendingRestoreDraft = nil
+                self.pendingDeactivateSearch = false
+                self.needsActiveSearchBarRelayout = false
                 if self.searchController.isActive {
                     self.searchController.isActive = false
                 }
@@ -413,11 +417,16 @@ class SearchController: ViewController {
             }
             resumePending()
         #else
-            guard !visible || restoreFocus || restoringSearch else { return }
+            guard !visible || restoreFocus || restoringSearch || pendingDeactivateSearch else { return }
             visible = true
             render(position: results?.position)
             if view.window != nil {
-                if restoringSearch {
+                if pendingDeactivateSearch {
+                    pendingDeactivateSearch = false
+                    if searchController.isActive {
+                        searchController.isActive = false
+                    }
+                } else if restoringSearch {
                     if let draft = pendingRestoreDraft, searchBar.text != draft {
                         searchBar.text = draft
                     }
@@ -427,6 +436,7 @@ class SearchController: ViewController {
                         restoringSearch = false
                         pendingRestoreDraft = nil
                         updateScopes()
+                        refreshActiveSearchBarLayout()
                         if restoreFocus {
                             restoreFocus = !searchBar.searchTextField.becomeFirstResponder()
                         }
@@ -437,6 +447,8 @@ class SearchController: ViewController {
                     } else {
                         restoreFocus = !searchBar.searchTextField.becomeFirstResponder()
                     }
+                } else if searchController.isActive, needsActiveSearchBarRelayout {
+                    refreshActiveSearchBarLayout()
                 }
             }
             resumePending()
@@ -451,6 +463,11 @@ class SearchController: ViewController {
     func suspendSearch() {
         if visible { rememberPosition() }
         visible = false
+        #if !targetEnvironment(macCatalyst)
+            if searchController.isActive {
+                needsActiveSearchBarRelayout = true
+            }
+        #endif
         stopRequests()
     }
 
@@ -480,7 +497,9 @@ class SearchController: ViewController {
             let needsActiveSearch = !snapshot.draft.isEmpty || snapshot.results != nil || snapshot.wasFocused
             restoringSearch = needsActiveSearch
             pendingRestoreDraft = needsActiveSearch ? snapshot.draft : nil
-            if !needsActiveSearch, searchController.isActive {
+            pendingDeactivateSearch = !needsActiveSearch && searchController.isActive
+            if pendingDeactivateSearch, view.window != nil {
+                pendingDeactivateSearch = false
                 searchController.isActive = false
             }
         #endif
@@ -674,6 +693,8 @@ class SearchController: ViewController {
             restoreFocus = false
             restoringSearch = false
             pendingRestoreDraft = nil
+            pendingDeactivateSearch = false
+            needsActiveSearchBarRelayout = false
             isSubmitted = false
             submitted = nil
             results = nil
@@ -884,20 +905,56 @@ class SearchController: ViewController {
             scopeBar.selectedSegmentIndex = selectedIndex
         #else
             let showsScope = !options.isEmpty && searchController.isActive
+            var scopeLayoutChanged = false
             if options != scopes {
                 scopes = options
                 let titles = scopes.map { $0?.title ?? NSLocalizedString("All", comment: "Search scope for all results") }
                 searchBar.scopeButtonTitles = titles.isEmpty ? nil : titles
+                scopeLayoutChanged = showsScope
             }
             if searchBar.showsScopeBar != showsScope {
                 searchBar.showsScopeBar = showsScope
+                scopeLayoutChanged = true
+            }
+            if scopeLayoutChanged {
+                searchBar.sizeToFit()
                 navigationController?.navigationBar.setNeedsLayout()
+                navigationController?.view.setNeedsLayout()
             }
             if !options.isEmpty, searchBar.selectedScopeButtonIndex != selectedIndex {
                 searchBar.selectedScopeButtonIndex = selectedIndex
             }
         #endif
     }
+
+    #if !targetEnvironment(macCatalyst)
+        /// Re-applies active search + scope bar geometry after the controller returns
+        /// from a hidden navigation bar (push/pop) or a sidebar tab detach/reattach.
+        private func refreshActiveSearchBarLayout() {
+            needsActiveSearchBarRelayout = false
+            guard searchController.isActive, view.window != nil else { return }
+            let showsScope = searchBar.showsScopeBar
+            let selectedScope = searchBar.selectedScopeButtonIndex
+            UIView.performWithoutAnimation {
+                if showsScope {
+                    searchBar.showsScopeBar = false
+                    searchBar.showsScopeBar = true
+                    if let titles = searchBar.scopeButtonTitles, titles.indices.contains(selectedScope) {
+                        searchBar.selectedScopeButtonIndex = selectedScope
+                    }
+                }
+                searchBar.sizeToFit()
+                navigationController?.navigationBar.setNeedsLayout()
+                navigationController?.navigationBar.layoutIfNeeded()
+                navigationController?.view.setNeedsLayout()
+                navigationController?.view.layoutIfNeeded()
+                view.layoutIfNeeded()
+                if !browsing {
+                    applyResultsOffset(results?.position ?? 0)
+                }
+            }
+        }
+    #endif
 
     private func resultSections(_ results: SearchResults) -> [Section] {
         var content: [Section] = []
@@ -1030,6 +1087,9 @@ extension SearchController: UISearchBarDelegate {
             restoringSearch = false
             pendingRestoreDraft = nil
             updateScopes()
+            if wasRestoring {
+                refreshActiveSearchBarLayout()
+            }
             if restoreFocus {
                 restoreFocus = !searchBar.searchTextField.becomeFirstResponder()
             } else if wasRestoring, isSubmitted {

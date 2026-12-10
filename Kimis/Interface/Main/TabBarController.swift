@@ -224,9 +224,6 @@ final class CompactRootNavigationController: UINavigationController, UINavigatio
         }
 
         let searchController = viewController?.navigationItem.searchController
-        let searchOwnsNavBar = searchController.map {
-            $0.isActive || $0.isBeingPresented || $0.isBeingDismissed
-        } ?? false
         let needsSearchBar = searchController != nil
 
         // Search previously hid its empty root bar. On horizontal layouts its bar now
@@ -235,13 +232,11 @@ final class CompactRootNavigationController: UINavigationController, UINavigatio
         // Pushed screens always get their navigation bar (including the back button).
         if usesToolbar {
             if isToolbarHidden { setToolbarHidden(false, animated: animated) }
-            if !searchOwnsNavBar {
-                let hideNav = !needsSearchBar
-                if isNavigationBarHidden != hideNav { setNavigationBarHidden(hideNav, animated: animated) }
-            }
+            let hideNav = !needsSearchBar
+            if isNavigationBarHidden != hideNav { setNavigationBarHidden(hideNav, animated: animated) }
         } else {
             if !isToolbarHidden { setToolbarHidden(true, animated: animated) }
-            if !searchOwnsNavBar, isNavigationBarHidden {
+            if isNavigationBarHidden {
                 setNavigationBarHidden(false, animated: animated)
             }
         }
