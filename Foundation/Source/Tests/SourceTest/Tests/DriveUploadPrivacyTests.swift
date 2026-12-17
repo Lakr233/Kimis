@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreVideo
 import Foundation
 import ImageIO
 @testable import Network
@@ -102,6 +103,85 @@ final class DriveUploadPrivacyTests: XCTestCase {
         try assertClean(payload(for: image, name: "camera.heic"), type: "public.heic", width: 96, height: 64)
     }
 
+    // An iPhone Portrait photo taken upright: orientation 6, capture EXIF, GPS, TIFF camera
+    // details, IPTC/XMP, a Live Photo identifier in the Apple maker note, and a depth map,
+    // Portrait matte and HDR gain map, each with XMP of its own. macOS and Mac Catalyst decode
+    // a rotated, opaque photo with an alpha channel that the HEIC encoder drops again; that
+    // used to be taken for lost transparency, so the upload was refused.
+    func testRotatedCameraHEICUploadsUprightWithoutMetadataDepthOrGainMap() throws {
+        try requireHEICWriter()
+        let raw = try makeHEIC([(makeCGImage(width: 96, height: 64), cameraProperties(orientation: 6))], auxiliary: [
+            (kCGImageAuxiliaryDataTypeDepth, auxiliaryData(format: kCVPixelFormatType_DepthFloat32, bytesPerPixel: 4)),
+            (kCGImageAuxiliaryDataTypePortraitEffectsMatte, auxiliaryData(format: kCVPixelFormatType_OneComponent8, bytesPerPixel: 1)),
+            (kCGImageAuxiliaryDataTypeHDRGainMap, auxiliaryData(format: kCVPixelFormatType_OneComponent8, bytesPerPixel: 1, gainMap: true)),
+        ])
+        let original = try properties(raw)
+        XCTAssertEqual(original[kCGImagePropertyOrientation as String] as? Int, 6)
+        for key in [kCGImagePropertyExifDictionary, kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary, kCGImagePropertyMakerAppleDictionary] {
+            XCTAssertNotNil(original[key as String], "\(key)")
+        }
+        for marker in ["LENS", "COMMENT", "MAKE", "CITY", "LIVE", "AUX"] {
+            XCTAssertNotNil(raw.range(of: Data("KIMIS-PRIVATE-\(marker)".utf8)), marker)
+        }
+        for type in [kCGImageAuxiliaryDataTypeDepth, kCGImageAuxiliaryDataTypePortraitEffectsMatte, kCGImageAuxiliaryDataTypeHDRGainMap] {
+            XCTAssertNotNil(CGImageSourceCopyAuxiliaryDataInfoAtIndex(try source(raw), 0, type), "\(type)")
+        }
+
+        let uploaded = try payload(for: raw, name: "IMG_0001.HEIC")
+        try assertClean(uploaded, type: "public.heic", width: 64, height: 96)
+        try assertNoPrivateData(uploaded)
+        // Orientation 6 turns the red left half into the top half.
+        let top = try pixel(uploaded, x: 32, y: 16)
+        let bottom = try pixel(uploaded, x: 32, y: 80)
+        XCTAssertGreaterThan(top.red, top.blue)
+        XCTAssertGreaterThan(bottom.blue, bottom.red)
+    }
+
+    // Spatial photos keep a second, full-size image beside the primary one; only the
+    // primary image is sent, whichever index it has.
+    func testMultiImageHEICUploadsOnlyItsPrimaryImage() throws {
+        try requireHEICWriter()
+        var primaryProperties = cameraProperties(orientation: 1)
+        primaryProperties[kCGImagePropertyPrimaryImage as String] = true
+        let primary = (try makeCGImage(width: 64, height: 96, left: (0, 1, 0), right: (0, 1, 0)), primaryProperties)
+        for primaryIndex in [0, 1] {
+            var images = [(try makeCGImage(width: 96, height: 64), cameraProperties(orientation: 1))]
+            images.insert(primary, at: primaryIndex)
+            let raw = try makeHEIC(images)
+            XCTAssertEqual(CGImageSourceGetCount(try source(raw)), 2)
+            XCTAssertEqual(CGImageSourceGetPrimaryImageIndex(try source(raw)), primaryIndex)
+
+            let uploaded = try payload(for: raw, name: "spatial.heic")
+            try assertClean(uploaded, type: "public.heic", width: 64, height: 96)
+            try assertNoPrivateData(uploaded)
+            let center = try pixel(uploaded, x: 32, y: 48)
+            XCTAssertGreaterThan(center.green, center.red)
+            XCTAssertGreaterThan(center.green, center.blue)
+        }
+    }
+
+    func testTransparentRotatedHEICKeepsItsAlpha() throws {
+        try requireHEICWriter()
+        let raw = try makeHEIC([(makeCGImage(width: 96, height: 64, right: nil), cameraProperties(orientation: 6))])
+        XCTAssertEqual(try properties(raw)[kCGImagePropertyHasAlpha as String] as? Bool, true)
+        let uploaded = try payload(for: raw, name: "sticker.heic")
+        try assertClean(uploaded, type: "public.heic", width: 64, height: 96)
+        try assertNoPrivateData(uploaded)
+        XCTAssertEqual(try properties(uploaded)[kCGImagePropertyHasAlpha as String] as? Bool, true)
+        XCTAssertGreaterThan(try pixel(uploaded, x: 32, y: 16).alpha, 200)
+        XCTAssertLessThan(try pixel(uploaded, x: 32, y: 80).alpha, 55)
+    }
+
+    // A 48 MP (8064x6048) iPhone photo held upright stays within the decoding bound.
+    func testRotated48MegapixelHEICUploadsAtFullSize() throws {
+        try requireHEICWriter()
+        let raw = try makeHEIC([(makeCGImage(width: 8064, height: 6048), cameraProperties(orientation: 6))])
+        XCTAssertEqual(try properties(raw)[kCGImagePropertyOrientation as String] as? Int, 6)
+        let uploaded = try payload(for: raw, name: "IMG_0048.HEIC")
+        try assertClean(uploaded, type: "public.heic", width: 6048, height: 8064)
+        try assertNoPrivateData(uploaded)
+    }
+
     func testNonImageBytesAreUnchanged() throws {
         XCTAssertEqual(try payload(for: marker, name: "text.txt"), marker)
         let audio = Data("RIFF\u{04}\0\0\0WAVE".utf8)
@@ -182,17 +262,125 @@ final class DriveUploadPrivacyTests: XCTestCase {
     }
 
     private func makeImage(type: String, properties: [String: Any] = [:], width: Int = 8, height: Int = 4) throws -> Data {
-        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: width / 2, height: height))
-        context.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
-        context.fill(CGRect(x: width / 2, y: 0, width: width / 2, height: height))
         let data = NSMutableData()
         let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data as CFMutableData, type as CFString, 1, nil))
-        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), properties as CFDictionary)
+        CGImageDestinationAddImage(destination, try makeCGImage(width: width, height: height), properties as CFDictionary)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         return data as Data
+    }
+
+    /// Left and right halves in the given colours; a nil half stays transparent.
+    private func makeCGImage(width: Int, height: Int, left: (CGFloat, CGFloat, CGFloat)? = (1, 0, 0),
+                             right: (CGFloat, CGFloat, CGFloat)? = (0, 0, 1)) throws -> CGImage
+    {
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        for (color, x) in [(left, 0), (right, width / 2)] {
+            guard let color else { continue }
+            context.setFillColor(red: color.0, green: color.1, blue: color.2, alpha: 1)
+            context.fill(CGRect(x: x, y: 0, width: width / 2, height: height))
+        }
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    private func requireHEICWriter() throws {
+        guard (CGImageDestinationCopyTypeIdentifiers() as? [String])?.contains("public.heic") == true
+        else { throw XCTSkip("No HEIC writer on this host") }
+    }
+
+    /// Writes the images with their properties and, for the last one, auxiliary images.
+    /// `kCGImagePropertyPrimaryImage: true` in an image's properties makes it the primary one.
+    private func makeHEIC(_ images: [(CGImage, [String: Any])], auxiliary: [(CFString, [String: Any])] = []) throws -> Data {
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data as CFMutableData, "public.heic" as CFString, images.count, nil))
+        for (image, properties) in images {
+            CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        }
+        for (type, info) in auxiliary {
+            CGImageDestinationAddAuxiliaryDataInfo(destination, type, info as CFDictionary)
+        }
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+
+    private func cameraProperties(orientation: Int) -> [String: Any] {
+        [
+            kCGImagePropertyOrientation as String: orientation,
+            kCGImagePropertyTIFFDictionary as String: [
+                kCGImagePropertyTIFFMake as String: "KIMIS-PRIVATE-MAKE", kCGImagePropertyTIFFModel as String: "KIMIS-PRIVATE-MODEL",
+            ],
+            kCGImagePropertyExifDictionary as String: [
+                kCGImagePropertyExifDateTimeOriginal as String: "2026:12:17 01:25:00",
+                kCGImagePropertyExifLensModel as String: "KIMIS-PRIVATE-LENS",
+                kCGImagePropertyExifUserComment as String: "KIMIS-PRIVATE-COMMENT",
+            ],
+            kCGImagePropertyGPSDictionary as String: [
+                kCGImagePropertyGPSLatitude as String: 12.5, kCGImagePropertyGPSLatitudeRef as String: "N",
+                kCGImagePropertyGPSLongitude as String: 42.5, kCGImagePropertyGPSLongitudeRef as String: "W",
+            ],
+            // HEIC keeps IPTC as XMP.
+            kCGImagePropertyIPTCDictionary as String: [kCGImagePropertyIPTCCity as String: "KIMIS-PRIVATE-CITY"],
+            // Tag 17 is the Live Photo content identifier.
+            kCGImagePropertyMakerAppleDictionary as String: ["17": "KIMIS-PRIVATE-LIVE"],
+        ]
+    }
+
+    /// A 16x16 depth map, matte or gain map carrying a private XMP tag of its own.
+    private func auxiliaryData(format: OSType, bytesPerPixel: Int, gainMap: Bool = false) -> [String: Any] {
+        let metadata = CGImageMetadataCreateMutable()
+        if gainMap {
+            CGImageMetadataRegisterNamespaceForPrefix(metadata, "http://ns.apple.com/HDRGainMap/1.0/" as CFString, "HDRGainMap" as CFString, nil)
+            CGImageMetadataSetValueWithPath(metadata, nil, "HDRGainMap:HDRGainMapVersion" as CFString, 65536 as CFNumber)
+        }
+        CGImageMetadataSetValueWithPath(metadata, nil, "xmp:Label" as CFString, "KIMIS-PRIVATE-AUX" as CFString)
+        return [
+            kCGImageAuxiliaryDataInfoData as String: Data(repeating: 0x3c, count: 16 * 16 * bytesPerPixel),
+            kCGImageAuxiliaryDataInfoDataDescription as String: [
+                "Width": 16, "Height": 16, "BytesPerRow": 16 * bytesPerPixel, "PixelFormat": format,
+            ],
+            kCGImageAuxiliaryDataInfoMetadata as String: metadata,
+        ]
+    }
+
+    private func assertNoPrivateData(_ data: Data, file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertNil(data.range(of: Data("KIMIS-PRIVATE".utf8)), file: file, line: line)
+        XCTAssertNil(data.range(of: Data("Exif\0\0".utf8)), file: file, line: line)
+        let source = try source(data)
+        XCTAssertEqual(CGImageSourceGetCount(source), 1, file: file, line: line)
+        let props = try properties(data)
+        for key in [kCGImagePropertyExifDictionary, kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary,
+                    kCGImagePropertyMakerAppleDictionary, kCGImagePropertyExifAuxDictionary]
+        {
+            XCTAssertNil(props[key as String], "\(key)", file: file, line: line)
+        }
+        let tiff = props[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
+        XCTAssertTrue(Set(tiff.keys).isSubset(of: ["Orientation", "TileLength", "TileWidth", "ResolutionUnit", "XResolution", "YResolution"]),
+                      "\(tiff.keys.sorted())", file: file, line: line)
+        let tags = CGImageSourceCopyMetadataAtIndex(source, 0, nil).flatMap { CGImageMetadataCopyTags($0) as? [CGImageMetadataTag] } ?? []
+        let prefixes = Set(tags.compactMap { CGImageMetadataTagCopyPrefix($0) as String? })
+        XCTAssertTrue(prefixes.isSubset(of: ["tiff"]), "\(prefixes.sorted())", file: file, line: line)
+        var auxiliary: [CFString] = [
+            kCGImageAuxiliaryDataTypeDepth, kCGImageAuxiliaryDataTypeDisparity, kCGImageAuxiliaryDataTypePortraitEffectsMatte,
+            kCGImageAuxiliaryDataTypeSemanticSegmentationSkinMatte, kCGImageAuxiliaryDataTypeSemanticSegmentationHairMatte,
+            kCGImageAuxiliaryDataTypeSemanticSegmentationTeethMatte, kCGImageAuxiliaryDataTypeSemanticSegmentationGlassesMatte,
+            kCGImageAuxiliaryDataTypeSemanticSegmentationSkyMatte, kCGImageAuxiliaryDataTypeHDRGainMap,
+        ]
+        if #available(iOS 18.0, macOS 15.0, *) { auxiliary.append(kCGImageAuxiliaryDataTypeISOGainMap) }
+        for type in auxiliary {
+            XCTAssertNil(CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, 0, type), "\(type)", file: file, line: line)
+        }
+    }
+
+    private func pixel(_ data: Data, x: Int, y: Int) throws -> (red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8) {
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source(data), 0, nil))
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue,
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        // Row 0 of the bitmap is the top of the image.
+        let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self) + (y * image.width + x) * 4
+        return (bytes[0], bytes[1], bytes[2], bytes[3])
     }
 
     private func source(_ data: Data) throws -> CGImageSource {

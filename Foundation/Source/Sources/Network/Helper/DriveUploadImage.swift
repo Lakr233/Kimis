@@ -113,12 +113,12 @@ enum DriveUploadImage {
         return prefix.hasPrefix("<svg ") || prefix.hasPrefix("<svg>") || prefix.hasPrefix("<svg\n")
     }
 
-    private static func properties(of source: CGImageSource) -> [String: Any] {
-        CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] ?? [:]
+    private static func properties(of source: CGImageSource, at index: Int = 0) -> [String: Any] {
+        CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [String: Any] ?? [:]
     }
 
-    private static func orientation(of source: CGImageSource) throws -> Int {
-        let value = properties(of: source)[kCGImagePropertyOrientation as String] as? Int ?? 1
+    private static func orientation(of source: CGImageSource, at index: Int = 0) throws -> Int {
+        let value = properties(of: source, at: index)[kCGImagePropertyOrientation as String] as? Int ?? 1
         guard (1 ... 8).contains(value) else { throw PreparationError.unsafeImage }
         return value
     }
@@ -131,9 +131,18 @@ enum DriveUploadImage {
     }
 
     private static func encodeStill(_ source: CGImageSource, as type: String) throws -> Data {
-        let properties = properties(of: source)
-        let orientation = try orientation(of: source)
-        guard CGImageSourceGetCount(source) == 1,
+        // A camera HEIC or JPEG can hold more than one image (the second eye of a spatial
+        // photo, say), besides hidden gain maps, depth and thumbnails. Only the primary
+        // image, the one Photos shows, is decoded and re-encoded; nothing else is sent.
+        let count = CGImageSourceGetCount(source)
+        let index = CGImageSourceGetPrimaryImageIndex(source)
+        let properties = properties(of: source, at: index)
+        let orientation = try orientation(of: source, at: index)
+        // Transparency the source declares must survive the re-encode. An opaque photo
+        // may still decode with an alpha channel (macOS and Mac Catalyst do this when
+        // applying orientation), which the HEIC encoder rightly drops again.
+        let sourceHasAlpha = properties[kCGImagePropertyHasAlpha as String] as? Bool == true
+        guard index < count, type != "public.png" || count == 1,
               let width = properties[kCGImagePropertyPixelWidth as String] as? Int, width > 0,
               let height = properties[kCGImagePropertyPixelHeight as String] as? Int, height > 0,
               // Bound full-resolution decoding, especially with concurrent uploads.
@@ -144,11 +153,11 @@ enum DriveUploadImage {
         defer { stillEncoderLock.unlock() }
         let image: CGImage?
         if orientation == 1 {
-            image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+            image = CGImageSourceCreateImageAtIndex(source, index, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         } else {
             // Generate from the main image, never the embedded thumbnail. The maximum
             // is the original long edge, so ImageIO applies orientation without downsizing.
-            image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            image = CGImageSourceCreateThumbnailAtIndex(source, index, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: max(width, height),
@@ -156,8 +165,8 @@ enum DriveUploadImage {
         }
         let swapped = orientation >= 5
         guard let image, image.width == (swapped ? height : width), image.height == (swapped ? width : height),
-              properties[kCGImagePropertyHasAlpha as String] as? Bool != true || hasAlpha(image),
-              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete
+              !sourceHasAlpha || hasAlpha(image),
+              CGImageSourceGetStatusAtIndex(source, index) == .statusComplete
         else { throw PreparationError.unsafeImage }
 
         let output = NSMutableData()
@@ -186,9 +195,11 @@ enum DriveUploadImage {
         let cleanProperties = self.properties(of: check)
         guard cleanProperties[kCGImagePropertyExifDictionary as String] == nil,
               cleanProperties[kCGImagePropertyGPSDictionary as String] == nil,
+              cleanProperties[kCGImagePropertyIPTCDictionary as String] == nil,
+              cleanProperties[kCGImagePropertyMakerAppleDictionary as String] == nil,
               cleanProperties[kCGImagePropertyPixelWidth as String] as? Int == image.width,
               cleanProperties[kCGImagePropertyPixelHeight as String] as? Int == image.height,
-              type == "public.jpeg" || !hasAlpha(image) || cleanProperties[kCGImagePropertyHasAlpha as String] as? Bool == true
+              type == "public.jpeg" || !sourceHasAlpha || cleanProperties[kCGImagePropertyHasAlpha as String] as? Bool == true
         else { throw PreparationError.unsafeImage }
         return clean
     }
